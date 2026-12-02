@@ -26,8 +26,9 @@
   canvas { display:block; width:100%; height:38vh; min-height:200px; max-height:400px; }
   .wind { padding:10px 16px 0; }
   .wind .row { display:flex; justify-content:space-between; gap:8px; font-size:14px; color:var(--muted); }
-  .wind .sub { margin-top:6px; font-size:13px; flex-wrap:wrap; row-gap:2px; }
-  .wind .sub span { white-space:nowrap; }
+  .wind { font-variant-numeric:tabular-nums; }
+  .wind .sub { display:block; margin-top:6px; font-size:13px; } /* immer zwei feste Zeilen, damit nichts springt */
+  .wind .sub span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .wind b { color:var(--text); font-variant-numeric:tabular-nums; }
   .bar { position:relative; height:12px; background:linear-gradient(90deg,#4aa3df 0,#5fd38d 40%,#ffcc33 70%,#ff6b6b 100%); border-radius:6px; overflow:hidden; margin-top:4px; }
   .bar i { position:absolute; inset:0 0 0 auto; background:#0a2233; } /* deckt den Teil über dem aktuellen Wind ab */
@@ -94,7 +95,7 @@
 <body>
 <div class="top"><h1 id="title">🌊 Windpark</h1><button id="sound" class="icon" aria-label="Ton an oder aus">🔊</button></div>
 <div class="stats">
-  <div class="stat"><small>Kapital</small><b id="money">–</b></div>
+  <div class="stat"><small id="moneyLbl">Kapital</small><b id="money">–</b></div>
   <div class="stat"><small>Einnahmen</small><b id="income">–</b></div>
   <div class="stat"><small>Leistung hier</small><b id="power">–</b></div>
 </div>
@@ -128,14 +129,22 @@
     <h2>Technik (alle Parks)</h2>
     <button id="upRotor" class="up"></button>
     <button id="upGen" class="up"></button>
+    <button id="upTower" class="up"></button>
+    <button id="upWake" class="up"></button>
+    <button id="upCms" class="up"></button>
     <h2 id="buildSite">Dieser Park</h2>
     <button id="upCable" class="up"></button>
     <button id="upBat" class="up"></button>
     <button id="upEly" class="up"></button>
     <button id="upShip" class="up"></button>
+    <button id="upHeli" class="up"></button>
+    <button id="upHeat" class="up"></button>
     <button id="upSpec" class="up"></button>
-    <h2>Service (alle Parks)</h2>
+    <h2>Service &amp; Finanzen (alle Parks)</h2>
     <button id="contract" class="up"></button>
+    <button id="insure" class="up"></button>
+    <div class="info" id="loanBox"></div>
+    <div class="row2"><button id="loanTake" class="ghost">Kredit aufnehmen</button><button id="loanPay" class="ghost">Tilgen</button></div>
   </section>
   <section data-panel="world" hidden>
     <div class="map" id="map"><svg id="world" viewBox="0 0 120 46" aria-hidden="true"></svg></div>
@@ -180,6 +189,13 @@ const SHIP_BASE = 15000, SHIP_GROWTH = 2.2, MAX_SHIPS = 5;
 const WEAR = 0.04, STORM_WEAR = 0.15;                   // Zustandsverlust in %/s: bei Volllast / zusätzlich im Sturm
 const MAINT_PER_PCT = 3, REPAIR_PCT = 50;               // € je %-Punkt und MW; Defekt kostet 50 %-Punkte extra
 const CONTRACT_COST = 5000, CONTRACT_AT = 40, CONTRACT_FEE = 1.25;
+const TOWER_COST = [3000, 12000, 40000, 120000, 400000];   // höhere Türme: +4 % Wind je Stufe auf Nabenhöhe
+const WAKE_COST  = [20000, 60000, 180000, 500000, 1500000]; // Wake-Steering: −20 % Parkeffekt je Stufe
+const CMS_COST   = [8000, 40000, 150000];                   // Zustandsüberwachung: −25 % Defekte je Stufe
+const HEAT_COST = 20000, HELI_COST = 80000;                 // je Park, x Bau-Faktor
+const INS_RATE = 0.03, INS_COVER = 0.75;                    // Versicherung: Prämie 3 % der Nenn-Einnahmen, zahlt 75 % der Reparatur
+const LOAN_RATE = 0.03;                                     // Kreditzinsen pro Spieltag
+const SEASON_S = HOUR_S * 24 * 3;                           // eine Jahreszeit = 3 Spieltage = 30 min
 const ACH_BONUS = 0.02, PRESTIGE_BONUS = 0.1, PRESTIGE_MIN = 1e7;
 const OFFLINE_CAP_S = 8 * 3600, OFFLINE_STEP_S = 10;
 const SAVE_KEY = 'windpark-cux';
@@ -188,16 +204,24 @@ const PRICE_CURVE = [0.6, 0.55, 0.5, 0.5, 0.55, 0.7, 0.95, 1.2, 1.25, 1.1, 1, 0.
 const EVENTS = {
   sturm:  { label: '⛈ Sturm', hint: 'Abschaltung über 25 m/s, Verschleiß, Schäden; Schiffe bleiben im Hafen', dur: [40, 70], wind: [24, 30] },
   flaute: { label: '🌫 Flaute', hint: 'kaum Wind, die Rotoren stehen', dur: [45, 90], wind: [0, 2.5] },
+  eis:    { label: '🧊 Vereisung', hint: 'Eis an den Rotorblättern – Turbinen ohne Blattheizung stehen still', dur: [50, 90] },
+  solar:  { label: '☀️ Solarspitze', hint: 'Negativer Strompreis – nichts wird eingespeist, Speicher und H₂ nehmen den Strom', dur: [40, 80] },
 };
-const KINDS = ['defekt', 'sturm', 'flaute', 'nichts'];
+const KINDS = ['defekt', 'sturm', 'flaute', 'eis', 'solar', 'nichts'];
+const SEASONS = [ // Jahreszeit je Standort; Südhalbkugel um ein halbes Jahr versetzt
+  { name: 'Frühling', icon: '🌱', wind: 0, storm: 1, flaute: 1 },
+  { name: 'Sommer', icon: '☀️', wind: -1.5, storm: 0.6, flaute: 1.6 },
+  { name: 'Herbst', icon: '🍂', wind: 1, storm: 1.4, flaute: 0.8 },
+  { name: 'Winter', icon: '❄️', wind: 2, storm: 1.6, flaute: 0.7 },
+];
 const CITIES = ['Hamburg', 'Bremen', 'Rotterdam', 'Kopenhagen', 'Boston', 'Kapstadt', 'Mumbai', 'Taipeh', 'Buenos Aires', 'Melbourne'];
 // Standorte: wind = mittlerer Wind (m/s); storm/flaute = Häufigkeit; übrige Werte = Faktoren (1 = wie Cuxhaven)
 const SITES = {
-  cux:    { name: 'Cuxhaven', region: 'Nordsee, Deutschland', flag: '🇩🇪', lat: 53.9, lon: 8.7, unlock: 0, coast: 'cux',
+  cux:    { name: 'Cuxhaven', region: 'Nordsee, Deutschland', flag: '🇩🇪', lat: 53.9, lon: 8.7, unlock: 0, coast: 'cux', cold: true,
             wind: 10, storm: 1, flaute: 1, wear: 1, maint: 1, price: 1, build: 1,
             pro: ['Heimathafen: kurze Wege, eingespieltes Team'], con: ['Keine besonderen Stärken'],
             spec: { name: 'Offshore-Basis Cuxhaven', desc: 'Wartungsschiffe in allen Parks 25 % schneller', cost: 30000 } },
-  capecod:{ name: 'Cape Cod', region: 'Atlantik, USA', flag: '🇺🇸', lat: 41.3, lon: -70.2, unlock: 25000, coast: 'flat',
+  capecod:{ name: 'Cape Cod', region: 'Atlantik, USA', flag: '🇺🇸', lat: 41.3, lon: -70.2, unlock: 25000, coast: 'flat', cold: true,
             wind: 10.5, storm: 1.4, flaute: 0.8, wear: 1.1, maint: 1.2, price: 1.3, build: 1.2,
             pro: ['Hoher Strompreis an der Ostküste'], con: ['Nor’easter-Stürme', 'Teure Wartung und Bau'],
             spec: { name: 'Nor’easter-Verstärkung', desc: 'Halber Sturmverschleiß in diesem Park', cost: 60000 } },
@@ -213,7 +237,7 @@ const SITES = {
             wind: 12, storm: 2.2, flaute: 0.7, wear: 1.3, maint: 1.1, price: 1.4, build: 1.3,
             pro: ['Monsun: viel Wind', 'Sehr hoher Strompreis'], con: ['Taifune: häufige Stürme', 'Hoher Verschleiß'],
             spec: { name: 'Taifun-Klasse', desc: 'Läuft im Sturm bis 30 m/s weiter, 80 % weniger Sturmschäden', cost: 200000 } },
-  patag:  { name: 'Patagonien', region: 'Südatlantik, Argentinien', flag: '🇦🇷', lat: -50.5, lon: -68, unlock: 250000, coast: 'cliffs',
+  patag:  { name: 'Patagonien', region: 'Südatlantik, Argentinien', flag: '🇦🇷', lat: -50.5, lon: -68, unlock: 250000, coast: 'cliffs', cold: true,
             wind: 13.5, storm: 1.5, flaute: 0.3, wear: 1.4, maint: 1.8, price: 0.75, build: 1.1,
             pro: ['Brüllende Vierziger: stärkster Wind', 'Fast nie Flaute'], con: ['Abgelegen: sehr teure Wartung', 'Niedriger Strompreis', 'Hoher Verschleiß'],
             spec: { name: 'Fernüberwachung', desc: '40 % günstigere Wartung in diesem Park', cost: 300000 } },
@@ -234,14 +258,16 @@ const turbineCost = (owned, mul = 1) => Math.round(BASE_COST * COST_GROWTH ** (o
 const dayPrice = h => { const i = Math.floor(h) % 24, f = h - Math.floor(h); return PRICE_CURVE[i] + (PRICE_CURVE[(i + 1) % 24] - PRICE_CURVE[i]) * f; };
 const localHour = (id, now) => ((now / 1000 / HOUR_S + SITES[id].lon / 15) % 24 + 24) % 24;
 const prestigeGain = earned => Math.floor(Math.sqrt(earned / 1e6));
+const wakeLoss = (n, lvl) => Math.min(0.25, Math.max(0, n - 8) * 0.004) * (1 - 0.2 * lvl); // Parkeffekt: Turbinen nehmen sich gegenseitig Wind
+const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITES[id].lat < 0 ? 2 : 0)) % 4];
 
 // ===== Spielstand =====
-const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false }); // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
+const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
-  nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false });
-const fresh = (now = Date.now()) => ({ v: 4, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+  nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false });
+const fresh = (now = Date.now()) => ({ v: 5, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
-  job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0 } });
+  job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0 } });
 function migrate(s) {
   if (s?.v === 1 && Number.isInteger(s.turbines) && s.turbines >= 1)
     s = { ...s, v: 2, turbines: Array.from({ length: s.turbines }, newTurbine), rotor: 0, gen: 0, windTarget: s.wind, nextTargetAt: 0, event: null, nextEventAt: s.last + 120000 };
@@ -253,20 +279,26 @@ function migrate(s) {
   if (s?.v === 3)
     s = { ...fresh(s.last), ...s, v: 4, lifetime: s.earned, sites: Object.fromEntries(Object.entries(s.sites || {}).map(([id, p]) =>
       [id, { ...newPark(s.last, 'cux'), ...p, turbines: (p.turbines || []).map(t => ({ ...newTurbine(), ...t })) }])) };
+  if (s?.v === 4)
+    s = { ...s, v: 5, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, stats: { loans: 0, time: 0, ...s.stats },
+      sites: Object.fromEntries(Object.entries(s.sites || {}).map(([id, p]) =>
+        [id, { heat: false, heli: false, ...p, turbines: (p?.turbines || []).map(t => ({ ins: false, ...t })) }])) };
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
 const lvlOk = (x, arr) => Number.isInteger(x) && x >= 0 && x < arr.length;
-const turbOk = t => fin(t, ['cond', 'q', 'qt']) && typeof t.down === 'boolean' && typeof t.a === 'boolean';
+const lvlMax = (x, n) => Number.isInteger(x) && x >= 0 && x <= n;
+const turbOk = t => fin(t, ['cond', 'q', 'qt']) && ['down', 'a', 'ins'].every(k => typeof t[k] === 'boolean');
 const parkOk = p => fin(p, ['wind', 'windTarget', 'nextTargetAt', 'nextEventAt', 'soc'])
   && lvlOk(p.cable, CABLE_MW) && lvlOk(p.bat, BAT_MWH) && lvlOk(p.ely, ELY_MW) && Number.isInteger(p.ships) && p.ships >= 1 && p.ships <= MAX_SHIPS
-  && typeof p.spec === 'boolean' && typeof p.stormHit === 'boolean' && (p.nextKind === null || KINDS.includes(p.nextKind))
+  && ['spec', 'stormHit', 'heat', 'heli'].every(k => typeof p[k] === 'boolean') && (p.nextKind === null || KINDS.includes(p.nextKind))
   && Array.isArray(p.turbines) && p.turbines.length >= 1 && p.turbines.every(turbOk)
   && (p.event === null || (!!p.event && Object.hasOwn(EVENTS, p.event.type) && Number.isFinite(p.event.until)));
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt']) && s.v === 4
-  && lvlOk(s.rotor, ROTOR_RATED) && lvlOk(s.gen, GEN_MW) && ['contract', 'contractOn', 'sound'].every(k => typeof s[k] === 'boolean')
-  && fin(s.stats, ['h2Sold', 'jobs', 'storms']) && !!s.ach && typeof s.ach === 'object'
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt']) && s.v === 5
+  && lvlOk(s.rotor, ROTOR_RATED) && lvlOk(s.gen, GEN_MW) && lvlMax(s.tower, TOWER_COST.length) && lvlMax(s.wake, WAKE_COST.length) && lvlMax(s.cms, CMS_COST.length)
+  && ['contract', 'contractOn', 'sound', 'insOn'].every(k => typeof s[k] === 'boolean')
+  && fin(s.stats, ['h2Sold', 'jobs', 'storms', 'loans', 'time']) && !!s.ach && typeof s.ach === 'object'
   && Array.isArray(s.offers) && s.offers.every(offerOk) && (s.job === null || (offerOk(s.job) && fin(s.job, ['done', 'until'])))
   && !!s.sites && typeof s.sites === 'object' && Object.entries(s.sites).every(([id, p]) => Object.hasOwn(SITES, id) && parkOk(p))
   && Object.hasOwn(s.sites, s.view);
@@ -289,6 +321,8 @@ console.assert(turbineCost(1) === BASE_COST && turbineCost(2) === 480 && turbine
 console.assert(maintCost({ cond: 100, down: false }, 3) === 0 && maintCost({ cond: 90, down: true }, 3) === 540, 'maintCost');
 console.assert(Math.abs(dayPrice(18) - 1.55) < 1e-9 && Math.abs(dayPrice(2.5) - 0.5) < 1e-9 && localHour('cux', 0) >= 0, 'Tagespreis');
 console.assert(prestigeGain(1e7) === 3 && prestigeGain(0) === 0, 'Prestige');
+console.assert(wakeLoss(8, 0) === 0 && Math.abs(wakeLoss(58, 0) - 0.2) < 1e-9 && wakeLoss(500, 0) === 0.25 && wakeLoss(58, 5) === 0, 'Parkeffekt');
+console.assert(seasonOf('cux', 0) === SEASONS[0] && seasonOf('bass', 0) === SEASONS[2] && seasonOf('cux', SEASON_S * 3000) === SEASONS[3], 'Jahreszeiten');
 {
   const v1 = { v: 1, money: 5, turbines: 3, earned: 0, wind: 5, last: 1 };
   console.assert(valid(migrate(v1)) && migrate({ ...v1 }).sites.cux.turbines.length === 3 && !valid({ v: 4 }) && !valid(null), 'Migration v1');
@@ -316,18 +350,28 @@ const running = () => allTurbines().some(t => !t.down && !t.a);
 const emergency = () => !running() && !allTurbines().some(t => t.q > 0);
 const achCount = () => ACH.filter(a => S.ach[a.id]).length;
 const bonus = () => (1 + ACH_BONUS * achCount()) * (1 + PRESTIGE_BONUS * S.prestige);
-const parkMW = (id, p) => { const per = mwEach() * parkPF(id, p.wind); return p.turbines.reduce((sum, t) => sum + per * efficiency(t), 0); };
+const towerMul = () => 1 + 0.04 * S.tower;
+const hubWind = p => p.wind * towerMul();
+const iced = p => p.event?.type === 'eis' && !p.heat;
+const jobCost = (id, t, fee = 1) => { const c = maintCost(t, mwEach(), maintMul(id) * fee); return t.down && t.ins ? Math.ceil(c * (1 - INS_COVER)) : c; };
+const nameplate = () => allTurbines().length * mwEach();
+const premium = () => nameplate() * EUR_PER_MWS * INS_RATE;
+const loanLimit = () => Math.max(20000, Math.round(nameplate() * EUR_PER_MWS * 300));
 
 function breakTurbine(id, i, why, quiet) {
   const p = S.sites[id];
   p.turbines[i].down = true;
+  p.turbines[i].ins = S.insOn;
   if (p.event?.type === 'sturm') p.stormHit = true;
   if (!quiet && id === S.view) toast(`🔧 Turbine #${i + 1} ausgefallen: ${why}`);
 }
-function pickKind(site) {
-  const w = [0.4, 0.3 * site.storm, 0.3 * site.flaute, Math.max(0, 0.6 - 0.3 * site.storm - 0.3 * site.flaute)];
+function pickKind(id, now) {
+  const site = SITES[id], se = seasonOf(id, now);
+  const w = [0.4 * (1 - 0.25 * S.cms), 0.3 * site.storm * se.storm, 0.3 * site.flaute * se.flaute,
+    se === SEASONS[3] && site.cold ? 0.25 : 0, se === SEASONS[1] ? 0.2 : 0]; // Defekt, Sturm, Flaute, Eis, Solar
+  w.push(Math.max(0, 1 - w.reduce((a, b) => a + b))); // nichts
   let r = Math.random() * w.reduce((a, b) => a + b), k = 0;
-  while (k < 3 && r >= w[k]) r -= w[k++];
+  while (k < w.length - 1 && r >= w[k]) r -= w[k++];
   return KINDS[k];
 }
 function updateEvents(id, p, now, quiet) {
@@ -335,15 +379,15 @@ function updateEvents(id, p, now, quiet) {
     if (p.event.type === 'sturm' && !p.stormHit) S.stats.storms++;
     p.event = null; p.nextTargetAt = now;
   }
-  if (!p.nextKind) p.nextKind = pickKind(SITES[id]); // im Voraus gewählt -> Wettervorhersage
+  if (!p.nextKind) p.nextKind = pickKind(id, now); // im Voraus gewählt -> Wettervorhersage
   if (now < p.nextEventAt) return;
-  const kind = p.nextKind;
-  p.nextKind = pickKind(SITES[id]);
+  const kind = p.nextKind, h = localHour(id, now);
+  p.nextKind = pickKind(id, now);
   p.nextEventAt = now + rand(60, 180) * 1000;
   if (kind === 'defekt') { // zufällige Turbine, abgenutzte trifft es viel öfter
     const i = Math.floor(Math.random() * p.turbines.length), t = p.turbines[i];
     if (!t.down && !t.a && Math.random() < 1.2 - t.cond / 100) breakTurbine(id, i, 'technischer Defekt', quiet);
-  } else if ((kind === 'sturm' || kind === 'flaute') && !p.event) {
+  } else if (kind !== 'nichts' && !p.event && (kind !== 'solar' || (h >= 9 && h <= 16))) { // Solarspitze nur tagsüber
     p.event = { type: kind, until: now + rand(...EVENTS[kind].dur) * 1000 };
     p.stormHit = false;
     p.nextTargetAt = now; // Wetter schlägt sofort um
@@ -353,14 +397,15 @@ function updateEvents(id, p, now, quiet) {
 // Wind driftet zu einem Zielwert (alle 20–60 s neu, bei Events aus dem Event-Bereich), plus Böen
 function updateWind(id, p, dt, now) {
   if (now >= p.nextTargetAt) {
-    p.windTarget = p.event ? rand(...EVENTS[p.event.type].wind) : Math.max(0, SITES[id].wind - 8 + (Math.random() + Math.random()) * 8);
+    const ew = p.event && EVENTS[p.event.type].wind;
+    p.windTarget = ew ? rand(...ew) : Math.max(0, SITES[id].wind + seasonOf(id, now).wind - 8 + (Math.random() + Math.random()) * 8);
     p.nextTargetAt = now + rand(20, 60) * 1000;
   }
   p.wind += (p.windTarget - p.wind) * Math.min(1, dt * 0.15) + (Math.random() - 0.5) * Math.sqrt(dt) * 1.2;
   p.wind = Math.max(0, Math.min(30, p.wind));
 }
 function queueJob(id, t, fee, allowDebt) {
-  const cost = maintCost(t, mwEach(), maintMul(id) * fee);
+  const cost = jobCost(id, t, fee);
   if (cost <= 0 || t.q > 0 || (S.money < cost && !allowDebt)) return false;
   S.money -= cost; t.q = t.qt = jobTime(id, t);
   return true;
@@ -369,7 +414,9 @@ function stepPark(id, p, dt, now, quiet) {
   const site = SITES[id];
   updateEvents(id, p, now, quiet);
   updateWind(id, p, dt, now);
-  const storm = p.event?.type === 'sturm', pf = parkPF(id, p.wind), mw = mwEach();
+  const storm = p.event?.type === 'sturm', mw = mwEach();
+  const pf = iced(p) ? 0 : parkPF(id, hubWind(p)) * (p.event?.type === 'eis' ? 0.95 : 1); // Blattheizung kostet etwas Leistung
+  const wake = 1 - wakeLoss(p.turbines.length, S.wake);
   // Wartung: Vertrag stellt Aufträge ein, Schiffe arbeiten die Warteschlange ab (im Sturm bleiben sie im Hafen)
   let busy = 0;
   for (const t of p.turbines) {
@@ -382,23 +429,23 @@ function stepPark(id, p, dt, now, quiet) {
   const breakRisk = storm ? dt * 0.003 * (id === 'taiwan' && hasSpec(id) ? 0.2 : 1) : 0;
   p.turbines.forEach((t, i) => {
     if (t.a) {
-      if (!storm && (t.q -= dt) <= 0) Object.assign(t, { q: 0, qt: 0, a: false, cond: 100, down: false });
+      if ((!storm || p.heli) && (t.q -= dt * (storm ? 0.5 : 1)) <= 0) Object.assign(t, { q: 0, qt: 0, a: false, cond: 100, down: false, ins: false });
       return;
     }
     if (t.down) return;
-    prod += mw * pf * efficiency(t);
+    prod += mw * pf * wake * efficiency(t);
     t.cond -= dt * wearRate * wearMul(id);
     if (t.cond <= 0) { t.cond = 0; breakTurbine(id, i, 'verschlissen', quiet); }
     else if (Math.random() < breakRisk * (1.1 - t.cond / 100)) breakTurbine(id, i, 'Sturmschaden', quiet);
   });
   // Energiefluss: Wasserstoff (wenn lohnender) -> Speicher laden (wenn billig) -> Netz (Kabel-Limit) -> Überschuss in Speicher/H2 -> abgeregelt
-  const dp = dayPrice(localHour(id, now)), gridVal = EUR_PER_MWH * site.price * dp, h2Val = S.h2Price * H2_PER_MWH;
+  const dp = p.event?.type === 'solar' ? -0.3 : dayPrice(localHour(id, now)), gridVal = EUR_PER_MWH * site.price * dp, h2Val = S.h2Price * H2_PER_MWH;
   const cap = cableMW(id), batMax = BAT_MWH[p.bat], rate = batMax / 4, ely = ELY_MW[p.ely];
   const roomMW = Math.max(0, (batMax - p.soc) / BAT_EFF * HOUR_S / dt);
   let left = prod, toH2 = 0, charge = 0;
   if (ely && h2Val > gridVal) { toH2 = Math.min(ely, left); left -= toH2; }
   if (rate && dp < BAT_CHEAP) { charge = Math.min(rate, roomMW, left); left -= charge; }
-  let exp = Math.min(left, cap), excess = left - exp;
+  let exp = gridVal > 0 ? Math.min(left, cap) : 0, excess = left - exp; // bei negativem Preis wird nicht eingespeist
   if (excess > 0 && rate) { const c = Math.min(Math.min(rate, roomMW) - charge, excess); if (c > 0) { charge += c; excess -= c; } }
   if (excess > 0 && ely > toH2) { const e = Math.min(ely - toH2, excess); toH2 += e; excess -= e; }
   let discharge = 0;
@@ -417,6 +464,9 @@ function makeOffer() {
 }
 function step(dt, now, quiet) {
   for (const [id, p] of Object.entries(S.sites)) stepPark(id, p, dt, now, quiet);
+  S.stats.time += dt;
+  if (S.insOn) S.money -= premium() * dt;
+  if (S.debt > 0) S.debt += S.debt * LOAN_RATE * dt / (HOUR_S * 24);
   S.h2Price = Math.max(1.2, Math.min(4, S.h2Price + (Math.random() - 0.5) * Math.sqrt(dt) * 0.08 + (2.5 - S.h2Price) * 0.002 * dt));
   if (now >= S.nextOffersAt) { S.offers = [makeOffer(), makeOffer(), makeOffer()]; S.nextOffersAt = now + 300000; }
   if (S.job && S.job.done >= S.job.need) {
@@ -463,6 +513,9 @@ const ACH = [
   { id: 'job',  name: 'Zuverlässiger Lieferant', desc: 'Einen Lieferauftrag erfüllen',     test: () => S.stats.jobs >= 1 },
   { id: 'fleet',name: 'Reederei',                desc: '3 Wartungsschiffe in einem Park',  test: () => Object.values(S.sites).some(p => p.ships >= 3) },
   { id: 'max',  name: 'Spitzentechnik',          desc: 'Rotoren und Generatoren voll ausgebaut', test: () => S.rotor === ROTOR_COST.length && S.gen === GEN_COST.length },
+  { id: 'heat', name: 'Winterfest',              desc: 'Eine Rotorblattheizung bauen',     test: () => Object.values(S.sites).some(p => p.heat) },
+  { id: 'loan', name: 'Solide finanziert',       desc: 'Einen Kredit vollständig zurückzahlen', test: () => S.stats.loans >= 1 },
+  { id: 'year', name: 'Vier Jahreszeiten',       desc: 'Ein ganzes Spieljahr (2 h) erleben', test: () => S.stats.time >= SEASON_S * 4 },
   { id: 'pres', name: 'Repowering',              desc: 'Einmal mit Bonus neu gestartet',   test: () => S.prestige > 0 },
 ];
 function checkAch() {
@@ -521,6 +574,20 @@ $('upBat').addEventListener('click', act(() => buyLevel(P(), 'bat', BAT_COST, SI
 $('upEly').addEventListener('click', act(() => buyLevel(P(), 'ely', ELY_COST, SITES[S.view].build)));
 $('upShip').addEventListener('click', act(() => { if (P().ships < MAX_SHIPS && S.money >= shipCost()) { S.money -= shipCost(); P().ships++; ping(988); } }));
 $('upSpec').addEventListener('click', act(() => { const c = SITES[S.view].spec.cost; if (!P().spec && S.money >= c) { S.money -= c; P().spec = true; ping(1318); } }));
+$('upTower').addEventListener('click', act(() => buyLevel(S, 'tower', TOWER_COST)));
+$('upWake').addEventListener('click', act(() => buyLevel(S, 'wake', WAKE_COST)));
+$('upCms').addEventListener('click', act(() => buyLevel(S, 'cms', CMS_COST)));
+const buyFlag = (key, cost) => { if (!P()[key] && S.money >= cost) { S.money -= cost; P()[key] = true; ping(1046); } };
+$('upHeat').addEventListener('click', act(() => buyFlag('heat', Math.round(HEAT_COST * SITES[S.view].build))));
+$('upHeli').addEventListener('click', act(() => buyFlag('heli', Math.round(HELI_COST * SITES[S.view].build))));
+$('insure').addEventListener('click', act(() => { S.insOn = !S.insOn; }));
+$('loanTake').addEventListener('click', act(() => { const a = Math.round(loanLimit() / 4); if (S.debt + a <= loanLimit()) { S.debt += a; S.money += a; } }));
+$('loanPay').addEventListener('click', act(() => {
+  const pay = Math.min(S.debt, Math.max(0, S.money));
+  if (pay <= 0) return;
+  S.money -= pay; S.debt -= pay;
+  if (S.debt < 1) { S.debt = 0; S.stats.loans++; toast('✅ Kredit vollständig zurückgezahlt'); }
+}));
 $('contract').addEventListener('click', act(() => {
   if (S.contract) S.contractOn = !S.contractOn;
   else if (S.money >= CONTRACT_COST) { S.money -= CONTRACT_COST; S.contract = S.contractOn = true; }
@@ -640,7 +707,8 @@ function toast(msg) {
 // innerHTML nur bei Änderung setzen, sonst gehen Taps auf Kind-Elemente verloren
 function setHtml(el, html) { if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
 function windLabel(v) {
-  const pf = parkPF(S.view, v);
+  if (iced(P())) return 'Vereist – Rotoren stehen';
+  const pf = parkPF(S.view, v * towerMul());
   if (pf === 0 && v < 5) return 'Flaute – Rotoren stehen';
   if (pf === 0) return 'Sturm – Abschaltung!';
   return pf >= 1 ? 'Volllast' : `${pct(pf)} Auslastung`;
@@ -652,7 +720,7 @@ function lvlButton(el, title, lvl, costs, effect, mul = 1) {
   el.disabled = max || S.money < cost;
 }
 function renderList() {
-  const ul = $('list'), ts = P().turbines, mw = mwEach(), mul = maintMul(S.view), storm = P().event?.type === 'sturm';
+  const ul = $('list'), ts = P().turbines, storm = P().event?.type === 'sturm', heli = P().heli;
   while (ul.children.length < ts.length) {
     const li = document.createElement('li'), i = ul.children.length;
     li.innerHTML = `<b>#${i + 1}</b><div><div class="st"></div><div class="meter"><i></i></div></div><button data-i="${i}"></button>`;
@@ -661,11 +729,11 @@ function renderList() {
   while (ul.children.length > ts.length) ul.lastChild.remove();
   const em = emergency();
   ts.forEach((t, i) => {
-    const li = ul.children[i], cost = maintCost(t, mw, mul), btn = li.querySelector('button'), bar = li.querySelector('.meter i');
+    const li = ul.children[i], cost = jobCost(S.view, t), btn = li.querySelector('button'), bar = li.querySelector('.meter i');
     li.classList.toggle('down', t.down);
-    li.querySelector('.st').textContent = t.a ? (storm ? '🚢 Schiff wartet den Sturm ab' : '🚢 Wartung läuft')
+    li.querySelector('.st').textContent = t.a ? (storm ? (heli ? '🚁 Hubschrauber im Einsatz' : '🚢 Schiff wartet den Sturm ab') : '🚢 Wartung läuft')
       : t.q > 0 ? (t.down ? 'Defekt · ' : '') + 'wartet auf freies Schiff'
-      : t.down ? `Defekt · Zustand ${Math.floor(t.cond)} %` : `Zustand ${Math.floor(t.cond)} % · ${pct(efficiency(t))} Leistung`;
+      : t.down ? `Defekt${t.ins ? ' (versichert)' : ''} · Zustand ${Math.floor(t.cond)} %` : `Zustand ${Math.floor(t.cond)} % · ${pct(efficiency(t))} Leistung`;
     bar.style.width = t.cond + '%'; bar.style.background = condColor(t.cond);
     btn.textContent = t.a ? `${Math.ceil(t.q)} s` : t.q > 0 ? 'In Warteschlange' : cost > 0 ? `${t.down ? 'Reparieren' : 'Warten'} ${fmtMoney(cost)}` : 'Top';
     btn.disabled = t.q > 0 || cost <= 0 || (S.money < cost && !em);
@@ -687,10 +755,11 @@ function renderWorld() {
   if (sel === S.view) action = '<button disabled>Du bist hier</button>';
   else if (p) action = '<button class="green">Zu diesem Park wechseln</button>';
   else action = `<button${S.money < s.unlock ? ' disabled' : ''}>Freischalten – ${fmtMoney(s.unlock)}</button>`;
-  setHtml($('siteCard'), `<h3>${s.flag} ${s.name}</h3>${s.region} · Ortszeit ${fmtHour(localHour(sel, Date.now()))}<br>
+  const se = seasonOf(sel, Date.now());
+  setHtml($('siteCard'), `<h3>${s.flag} ${s.name}</h3>${s.region} · ${se.icon} ${se.name} · Ortszeit ${fmtHour(localHour(sel, Date.now()))}<br>
     Ø Wind <b>${nfMax1.format(s.wind)} m/s</b> · Stürme <b>${often(s.storm)}</b> · Flauten <b>${often(s.flaute)}</b><br>
     ${siteStat('Strompreis', s.price, true)} · ${siteStat('Bau', s.build, false)} · ${siteStat('Wartung', s.maint, false)} · ${siteStat('Verschleiß', s.wear, false)}
-    <ul>${s.pro.map(x => `<li class="good">${x}</li>`).join('')}${s.con.map(x => `<li class="bad">${x}</li>`).join('')}
+    <ul>${s.pro.map(x => `<li class="good">${x}</li>`).join('')}${s.con.map(x => `<li class="bad">${x}</li>`).join('')}${s.cold ? '<li class="bad">Im Winter Vereisungsgefahr</li>' : ''}
     <li>Spezial-Upgrade: <b>${s.spec.name}</b> – ${s.spec.desc}</li></ul>${action}`);
   setHtml($('sites'), Object.entries(SITES).map(([id, x]) => {
     const q = S.sites[id];
@@ -707,6 +776,22 @@ function renderBuild() {
   lvlButton($('upCable'), '🔌 Seekabel', p.cable, CABLE_COST, `${fmtNum(CABLE_MW[p.cable + 1])} statt ${fmtNum(CABLE_MW[p.cable])} MW ins Netz (Überschuss wird sonst abgeregelt)`, b);
   lvlButton($('upBat'), '🔋 Batteriespeicher', p.bat, BAT_COST, `${fmtNum(BAT_MWH[p.bat + 1])} MWh – lädt bei billigem Strom/Überschuss, verkauft zur Abendspitze`, b);
   lvlButton($('upEly'), '⚗️ Elektrolyseur', p.ely, ELY_COST, `${fmtNum(ELY_MW[p.ely + 1])} MW – macht Wasserstoff, wenn der lohnender ist oder das Kabel voll ist`, b);
+  lvlButton($('upTower'), '🗼 Höhere Türme', S.tower, TOWER_COST, `+${(S.tower + 1) * 4} % Wind auf Nabenhöhe (dafür früher Sturmabschaltung)`);
+  lvlButton($('upWake'), '🌀 Wake-Steering', S.wake, WAKE_COST, `Parkeffekt nur noch ${pct(1 - 0.2 * (S.wake + 1))} statt ${pct(1 - 0.2 * S.wake)} – große Parks verlieren weniger`);
+  lvlButton($('upCms'), '📈 Zustandsüberwachung', S.cms, CMS_COST, `${(S.cms + 1) * 25} % weniger zufällige Defekte`);
+  const hc = Math.round(HEAT_COST * b), lc = Math.round(HELI_COST * b);
+  $('upHeat').hidden = !site.cold;
+  setHtml($('upHeat'), upHtml('🔥 Rotorblattheizung', p.heat ? '✓ aktiv – Turbinen laufen bei Vereisung weiter (−5 % Leistung)' : `Verhindert Stillstand bei Vereisung im Winter – ${fmtMoney(hc)}`));
+  $('upHeat').disabled = p.heat || S.money < hc;
+  setHtml($('upHeli'), upHtml('🚁 Wartungshubschrauber', p.heli ? '✓ aktiv – Wartung läuft auch im Sturm weiter (halbes Tempo)' : `Wartung auch im Sturm, mit halbem Tempo – ${fmtMoney(lc)}`));
+  $('upHeli').disabled = p.heli || S.money < lc;
+  setHtml($('insure'), upHtml(`🛡 Versicherung: ${S.insOn ? 'AN' : 'AUS'}`, `Zahlt ${pct(INS_COVER)} der Reparatur bei Ausfällen, die bei aktivem Schutz passieren · Prämie ${nf1.format(premium())} €/s · Tippen zum ${S.insOn ? 'Kündigen' : 'Abschließen'}`));
+  const lim = loanLimit(), chunk = Math.round(lim / 4);
+  setHtml($('loanBox'), `🏦 Kredit: <b>${fmtMoney(S.debt)}</b> von ${fmtMoney(lim)} · Zinsen ${pct(LOAN_RATE)} pro Spieltag${S.debt > 0 ? ` (≈ ${fmtMoney(S.debt * LOAN_RATE / 10)}/min)` : ''}<br>Der Kreditrahmen wächst mit deiner Nennleistung.`);
+  $('loanTake').textContent = `+${fmtMoney(chunk)} leihen`;
+  $('loanTake').disabled = S.debt + chunk > lim;
+  $('loanPay').textContent = S.debt > 0 ? `Tilgen ${fmtMoney(Math.min(S.debt, Math.max(0, S.money)))}` : 'Tilgen';
+  $('loanPay').disabled = S.debt <= 0 || S.money <= 0;
   const sc = shipCost();
   setHtml($('upShip'), upHtml(`🚢 Wartungsschiffe · ${p.ships}/${MAX_SHIPS}`, p.ships >= MAX_SHIPS ? 'Flotte komplett' : `Ein Schiff mehr: mehr Wartungen gleichzeitig – ${fmtMoney(sc)}`));
   $('upShip').disabled = p.ships >= MAX_SHIPS || S.money < sc;
@@ -752,11 +837,13 @@ function renderHud() {
   $('windfill').style.width = (100 - p.wind / 30 * 100) + '%';
   $('ratedMark').style.left = (rated() / 30 * 100) + '%';
   $('windbar').setAttribute('aria-valuenow', p.wind.toFixed(1));
-  $('clock').textContent = `🕗 ${fmtHour(h)} · Strompreis ${pct(f.dp * site.price)} ${trend}`;
+  const se = seasonOf(id, now);
+  $('clock').textContent = `${se.icon} ${se.name} · 🕗 ${fmtHour(h)} · Strompreis ${f.dp < 0 ? 'negativ!' : `${pct(f.dp * site.price)} ${trend}`}`;
+  $('moneyLbl').textContent = S.debt > 0 ? `Kapital · Kredit ${nfC.format(S.debt)}` : 'Kapital';
   $('gridinfo').textContent = `🔌 ${nf1.format(f.exp)}/${fmtNum(cableMW(id))} MW${f.excess > 0.05 ? ' ⚠ abgeregelt' : ''}`
     + (BAT_MWH[p.bat] ? ` · 🔋 ${pct(p.soc / BAT_MWH[p.bat])}` : '') + (f.toH2 > 0.05 ? ' · ⚗️' : '');
   const ev = $('event');
-  const soon = !p.event && (p.nextKind === 'sturm' || p.nextKind === 'flaute') && p.nextEventAt - now < 90000;
+  const soon = !p.event && ['sturm', 'flaute', 'eis'].includes(p.nextKind) && p.nextEventAt - now < 90000;
   ev.hidden = !p.event && !soon;
   if (p.event) {
     const e = EVENTS[p.event.type];
@@ -765,7 +852,7 @@ function renderHud() {
   } else if (soon) {
     ev.className = 'event forecast';
     ev.textContent = `📡 Vorhersage: ${EVENTS[p.nextKind].label} in ${Math.max(0, Math.ceil((p.nextEventAt - now) / 1000))} s`
-      + (p.nextKind === 'sturm' ? ' – jetzt noch warten, im Sturm fahren keine Schiffe!' : '');
+      + (p.nextKind === 'sturm' ? ' – jetzt noch warten, im Sturm fahren keine Schiffe!' : p.nextKind === 'eis' && !p.heat ? ' – ohne Blattheizung stehen die Turbinen' : '');
   }
   const c1 = costN(1), c10 = costN(10);
   $('buy').textContent = `Turbine bauen – ${fmtMoney(c1)}`;
@@ -776,7 +863,7 @@ function renderHud() {
   $('h2box').hidden = !anyEly && S.h2 < 1;
   $('h2txt').textContent = `⚗️ H₂-Lager ${nf0.format(S.h2)} kg · ${nf1.format(S.h2Price)} €/kg`;
   $('sellH2').disabled = S.h2 < 1;
-  const total = p.turbines.reduce((s, t) => s + (t.q > 0 ? 0 : maintCost(t, mwEach(), maintMul(id))), 0);
+  const total = p.turbines.reduce((s, t) => s + (t.q > 0 ? 0 : jobCost(id, t)), 0);
   $('maintAll').textContent = total > 0 ? `Alle warten – ${fmtMoney(total)}` : 'Keine Wartung nötig';
   $('maintAll').disabled = total <= 0;
   const avg = p.turbines.reduce((s, t) => s + t.cond, 0) / n, inWork = p.turbines.filter(t => t.q > 0).length;
@@ -787,10 +874,11 @@ function renderHud() {
   if (visible('world')) renderWorld();
   if (visible('goals')) renderGoals();
   setHtml($('park'), `<b>${n}</b> Turbine${n > 1 ? 'n' : ''} à ${mwEach()} MW · Nennleistung <b>${fmtNum(n * mwEach())} MW</b> · Kabel ${fmtNum(cableMW(id))} MW · 🚢 ${p.ships}<br>
+    Parkeffekt: <b>−${pct(wakeLoss(n, S.wake))}</b> Leistung (ab 9 Turbinen nehmen sie sich gegenseitig Wind)<br>
     ${site.region} · Ø Wind ${nfMax1.format(site.wind)} m/s · Strompreis-Faktor ${pct(site.price)}<br>
     Einnahmen-Bonus: <b>+${pct(bonus() - 1)}</b> · Gesamt verdient: <b>${fmtMoney(S.lifetime)}</b><br>
     Anlauf ab ${CUT_IN} m/s · Volllast ab ${nfMax1.format(rated())} m/s · Abschaltung ab ${CUT_OUT} m/s<br>
-    Abgenutzte Turbinen leisten weniger und fallen öfter aus. Strom ist abends am teuersten.`);
+    Abgenutzte Turbinen leisten weniger und fallen öfter aus. Strom ist abends am teuersten. Im Winter mehr Wind und Stürme, im Sommer mehr Flauten.`);
 }
 
 // ===== Grafik =====
@@ -849,7 +937,7 @@ function drawTurbine(x, y, s, angle, t, c, avLight) {
   ctx.quadraticCurveTo(x + 12 * s, y - h - 0.5 * s, x + 9 * s, y - h + 3 * s); ctx.lineTo(x - 3 * s, y - h + 3 * s); ctx.fill();
   ctx.fillStyle = c.dark; ctx.fillRect(x - 3 * s, y - h + 1.5 * s, 12 * s, 1.5 * s);
   ctx.save(); ctx.translate(x - 3 * s, y - h); ctx.rotate(angle);                              // Rotor
-  ctx.fillStyle = c.light; ctx.strokeStyle = c.dark; ctx.lineWidth = Math.max(0.5, 0.5 * s);
+  ctx.fillStyle = c.blade || c.light; ctx.strokeStyle = c.dark; ctx.lineWidth = Math.max(0.5, 0.5 * s);
   for (let i = 0; i < 3; i++) {
     ctx.rotate(Math.PI * 2 / 3);
     ctx.beginPath(); ctx.moveTo(-1.8 * s, 0); ctx.quadraticCurveTo(-3.8 * s, -blade * 0.3, -0.5 * s, -blade); ctx.lineTo(0.6 * s, -blade * 0.95); ctx.lineTo(1.6 * s, 0); ctx.fill(); ctx.stroke();
@@ -877,6 +965,13 @@ function drawBoat(x, y, s, t, night) {
   ctx.fillStyle = '#cfd8de'; ctx.fillRect(x - 3 * s, y - 6 * s + b, 7 * s, 4 * s);
   if (night) { ctx.fillStyle = '#fff6c8'; ctx.fillRect(x + 2 * s, y - 7 * s + b, Math.max(1.5, s), Math.max(1.5, s)); }
 }
+function drawHeli(x, y, s, t) {
+  const b = Math.sin(t / 400) * 2 * s, r = 14 * s * Math.cos(t / 30);
+  ctx.fillStyle = '#e8552d'; ctx.beginPath(); ctx.ellipse(x, y + b, 9 * s, 4.5 * s, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(x + 6 * s, y + b - 1.5 * s, 12 * s, 2 * s);
+  ctx.strokeStyle = '#dde4ea'; ctx.lineWidth = Math.max(1, s);
+  ctx.beginPath(); ctx.moveTo(x - r, y + b - 6 * s); ctx.lineTo(x + r, y + b - 6 * s); ctx.stroke();
+}
 function drawSubstation(x, y, s, c) {
   ctx.fillStyle = c.pile; for (const dx of [-11, -4, 4, 11]) ctx.fillRect(x + dx * s - s, y - 22 * s, 2 * s, 24 * s);
   ctx.fillStyle = c.yellow; ctx.fillRect(x - 15 * s, y - 34 * s, 30 * s, 12 * s);
@@ -889,7 +984,8 @@ function draw(dt, t) {
   const sun = Math.sin((h - 6) / 12 * Math.PI), night = clamp01(-sun * 3), lit = 0.3 + 0.7 * clamp01((sun + 0.2) / 0.5);
   const isStorm = p.event?.type === 'sturm', stormF = Math.min(0.9, clamp01((p.wind - 14) / 12) * 0.8 + (isStorm ? 0.2 : 0));
   const horizon = H * 0.45, front = H * 0.93, k = Math.min(H / 300, W / 360);
-  const [skyTop, skyBot] = skyColors(sun, stormF);
+  const se = seasonOf(id, Date.now()), winterF = se === SEASONS[3] ? 0.25 : 0; // Winter: kühlerer, blasserer Himmel
+  const [skyTop, skyBot] = skyColors(sun, stormF).map(col => mix(col, [150 * lit, 165 * lit, 185 * lit], winterF));
   let g = ctx.createLinearGradient(0, 0, 0, horizon);
   g.addColorStop(0, rgb(skyTop)); g.addColorStop(1, rgb(skyBot));
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, horizon);
@@ -965,13 +1061,14 @@ function draw(dt, t) {
   }
 
   // Rotor: Drehzahl steigt bis Nennwind, steht bei Flaute und Sturm
-  const pf = parkPF(id, p.wind), targetSpeed = pf > 0 ? Math.min(p.wind, rated()) / rated() * 3 : 0;
+  const pf = iced(p) ? 0 : parkPF(id, hubWind(p)), targetSpeed = pf > 0 ? Math.min(hubWind(p), rated()) / rated() * 3 : 0;
   rotorSpeed += (targetSpeed - rotorSpeed) * Math.min(1, dt * 0.8);
   rotorAngle += rotorSpeed * dt;
   const c = {
     light: rgb(mix([96, 106, 122], [246, 249, 251], lit)), dark: rgb(mix([58, 66, 80], [168, 184, 196], lit)),
     yellow: rgb(mix([96, 80, 30], [236, 186, 44], lit)), pile: rgb(mix([22, 26, 32], [58, 66, 72], lit)), refl: rgb(mix([96, 106, 122], [246, 249, 251], lit), 0.14),
   };
+  if (iced(p)) c.blade = 'rgb(196,228,246)'; // vereiste Blätter
   const avLight = night > 0.3 && t % 1500 < 450, boats = !isStorm;
 
   // Umspannplattform hinten rechts, dann Turbinen von hinten nach vorn
@@ -987,6 +1084,7 @@ function draw(dt, t) {
       const tb = p.turbines[idx + j], phase = (r * 7 + j) * 0.9;
       drawTurbine(x, y, s, tb.down || tb.a ? phase : rotorAngle + phase, tb, c, avLight);
       if (tb.a && boats) drawBoat(x + 14 * s, y + 3 * s, s, t, night > 0.3);
+      else if (tb.a && p.heli) drawHeli(x + 6 * s, y - 175 * s, s, t);
     }
   }
 
@@ -1007,6 +1105,11 @@ function draw(dt, t) {
     }
     ctx.stroke();
     if (Math.random() < dt * 0.15) flash = 1;
+  }
+  if (p.event?.type === 'eis' || (se === SEASONS[3] && SITES[id].cold)) { // Schnee
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    for (let i = 0, n = p.event?.type === 'eis' ? 80 : 25; i < n; i++)
+      ctx.fillRect((i * 137.5 + Math.sin(t / 900 + i) * 20 + t * 0.03 * (1 + p.wind / 10)) % W, (i * 71.3 + t * 0.04) % H, 2, 2);
   }
   if (flash > 0) { ctx.fillStyle = `rgba(235,240,255,${flash * 0.45})`; ctx.fillRect(0, 0, W, H); flash -= dt * 5; }
 }
