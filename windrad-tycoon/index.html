@@ -891,8 +891,11 @@ function confirmTap(btn, msg) {
 function doPrestige() {
   const g = prestigeGain(S.earned);
   if (S.earned < PRESTIGE_MIN || !confirmTap($('prestige'), `⚠️ Parks, Geld, Aktien und Technik werden zurückgesetzt – du erhältst ${g} Bonuspunkt(e) = dauerhaft +${g * PRESTIGE_BONUS * 100} % Einnahmen. Zum Bestätigen nochmal tippen.`)) return;
-  const keep = { prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats: S.stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin };
+  // Statistik zählt je Durchgang neu; Strom/CO₂ und erledigte Aufgaben laufen über alle Durchgänge
+  const prog = S.quests.list.map(questProg), stats = { ...fresh().stats, mwh: S.stats.mwh, quests: S.stats.quests };
+  const keep = { prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin };
   S = { ...fresh(), ...keep }; sel = S.view; showTab('park');
+  S.quests.list.forEach((x, i) => { x.base = QUESTS[x.k].get() - prog[i]; }); // Fortschritt der Tagesaufgaben bleibt
   toast(`♻️ Repowering abgeschlossen: jetzt +${Math.round(S.prestige * PRESTIGE_BONUS * 100)} % Einnahmen`);
 }
 const act = fn => (...args) => { initAudio(); fn(...args); save(); renderHud(); };
@@ -1500,7 +1503,7 @@ function renderStocks() {
     bs[0].disabled = S.money < 10 * x.p * (1 + STOCK_FEE); bs[1].disabled = maxBuy(k) < 1; bs[2].disabled = !x.n;
   }
   setHtml($('depot'), `📈 <b>Börse</b> · Depotwert <b>${fmtMoney(val)}</b>${cost ? ` · <span class="${val * (1 - STOCK_FEE) >= cost ? 'up2' : 'dn2'}">${val * (1 - STOCK_FEE) >= cost ? '+' : ''}${fmtMoney(val * (1 - STOCK_FEE) - cost)}</span> offen` : ''}<br>
-    Kursgewinne + Dividenden bisher: <b>${fmtMoney(S.stats.stock)}</b> · Gebühr ${pct(STOCK_FEE)} je Kauf und Verkauf<br>
+    Kursgewinne + Dividenden in diesem Durchgang: <b>${fmtMoney(S.stats.stock)}</b> · Gebühr ${pct(STOCK_FEE)} je Kauf und Verkauf<br>
     <small>Kurse schwanken und kehren langfristig zum Grundwert zurück. Ereignisse in deinen Parks bewegen die Kurse – kaufe vor dem Schub, verkaufe danach. Kurve: letzte 10 Minuten.</small>`);
 }
 // Listen mit Knöpfen: Gerüst einmal bauen, danach nur Texte/Zustände ändern (sonst gehen Taps verloren)
@@ -1559,9 +1562,9 @@ function renderInfo() {
     `<tr><td>${SITES[id].flag} ${SITES[id].name}${q.event ? ' ' + EVENTS[q.event.type].label.split(' ')[0] : ''}</td><td>${q.turbines.length}${q.turbines.some(t => t.down) ? ' ⚠' : ''}</td>`
     + `<td>${Math.floor(q.turbines.reduce((a, t) => a + t.cond, 0) / q.turbines.length)} %</td><td>${nf1.format(q.wind)}</td><td>${nf1.format(flow[id]?.eps || 0)}</td></tr>`).join('')}</table>`);
   const st = S.stats, all = allTurbines();
-  setHtml($('statBox'), `Spielzeit ${fmtClock(st.time / 60)} h · Turbinen gesamt <b>${all.length}</b> (${fmtNum(nameplate())} MW)<br>
-    Gesamt verdient ${fmtMoney(S.lifetime)} · H₂ verkauft ${nf0.format(st.h2Sold)} kg<br>
+  setHtml($('statBox'), `<b>Dieser Durchgang:</b> Spielzeit ${fmtClock(st.time / 60)} h · Turbinen <b>${all.length}</b> (${fmtNum(nameplate())} MW) · verdient ${fmtMoney(S.earned)} · H₂ verkauft ${nf0.format(st.h2Sold)} kg<br>
     Aufträge erfüllt ${st.jobs} · Stürme überstanden ${st.storms} · Förderungen ${st.grants} · Kredite ${st.loans} · Goldene Möwen ${st.gulls}<br>
+    <b>Alle Durchgänge:</b> verdient ${fmtMoney(S.lifetime)} · Repowering-Bonuspunkte <b>${S.prestige}</b><br>
     🏅 Rekorde: <b>${nf1.format(S.rec.eps)} €/s</b> · <b>${S.rec.turb}</b> Turbinen · Tagesserie <b>${S.daily.streak}</b>`);
   setHtml($('log'), LOG.length ? LOG.map(l => `<li><time>${new Date(l.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</time>${esc(l.msg)}</li>`).join('') : '<li>Noch nichts passiert.</li>');
   drawChart();

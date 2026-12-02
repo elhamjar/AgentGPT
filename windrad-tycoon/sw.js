@@ -1,5 +1,5 @@
 // Netz zuerst (damit Updates ankommen), bei fehlender Verbindung aus dem Cache.
-const CACHE = 'windpark-v15';
+const CACHE = 'windpark-v16';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))));
 self.addEventListener('fetch', e => {
