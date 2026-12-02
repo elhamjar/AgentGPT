@@ -6,7 +6,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import core
-from core import COIN, Bet, emb, rng
+from core import BLUE, Bet, coins, emb, ephemeral, rng
 
 # --- Roulette (europäisch, eine Null) ---
 RED = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
@@ -33,6 +33,10 @@ def roulette_return(bet: str, n: int) -> int:
         return 36 if int(bet) == n else 0  # Plein 35:1
     mult, wins = OUTSIDE[bet]
     return mult if n != 0 and wins(n) else 0
+
+
+def pocket(n: int) -> str:
+    return f"{'🟢' if n == 0 else '🔴' if n in RED else '⚫'} {n}"
 
 
 # --- Slots ---
@@ -66,14 +70,20 @@ def card_str(v: int) -> str:
 
 
 class Again(discord.ui.View):
-    """„Nochmal“-Button: startet dasselbe Spiel mit gleichem Einsatz neu."""
+    """„Nochmal“-Button: startet dasselbe Spiel mit gleichem Einsatz neu; verschwindet nach Ablauf."""
 
-    def __init__(self, owner_id: int, play):
+    def __init__(self, inter: discord.Interaction, play):
         super().__init__(timeout=120)
-        self.owner_id, self.play = owner_id, play
+        self.inter, self.play = inter, play
 
     async def interaction_check(self, i: discord.Interaction) -> bool:
-        return i.user.id == self.owner_id
+        if i.user.id == self.inter.user.id:
+            return True
+        await ephemeral(i, "🚫 Starte dein eigenes Spiel mit dem Slash-Command.")
+        return False
+
+    async def on_timeout(self):
+        await self.inter.edit_original_response(view=None)
 
     @discord.ui.button(label="Nochmal", emoji="🔁", style=discord.ButtonStyle.primary)
     async def again(self, i: discord.Interaction, _):
@@ -89,7 +99,9 @@ class CoinView(core.BetView):
         res = rng.choice(["Kopf", "Zahl"])
         win = self.bet * 2 if res == side else 0
         core.credit(i.guild_id, i.user.id, win)
-        await i.response.edit_message(embed=core.result(i, "🪙 Münzwurf", f"Du: **{side}** · Ergebnis: **{res}**", self.bet, win), view=None)
+        icon = {"Kopf": "👑", "Zahl": "🔢"}
+        text = f"# {icon[res]} {res}\nDein Tipp: {icon[side]} **{side}**"
+        await i.response.edit_message(embed=core.result(i, "🪙 Münzwurf", text, self.bet, win), view=None)
 
     @discord.ui.button(label="Kopf", emoji="👑", style=discord.ButtonStyle.primary)
     async def kopf(self, i, _):
@@ -117,7 +129,7 @@ class HighLowView(core.BetView):
         ok = nxt > self.card if higher else nxt < self.card
         win = int(self.bet * hl_mult(self.card, higher)) if ok else 0
         core.credit(i.guild_id, i.user.id, win)
-        text = f"{self.shown} → **{card_str(nxt)}** · Tipp: {'höher' if higher else 'tiefer'}"
+        text = f"# {self.shown} ➜ {card_str(nxt)}\nDein Tipp: **{'⬆️ höher' if higher else '⬇️ tiefer'}**"
         await i.response.edit_message(embed=core.result(i, "🃏 High-Low", text, self.bet, win), view=None)
 
     @discord.ui.button(label="Höher", emoji="⬆️", style=discord.ButtonStyle.success)
@@ -129,23 +141,25 @@ class HighLowView(core.BetView):
         await self.guess(i, False)
 
 
-class Casino(commands.Cog):
+class Casino(commands.Cog, name="🎰 Casino"):
+    """Schnelle Glücksspiele gegen die Bank."""
+
     @app_commands.command(description="Europäisches Roulette (0–36)")
     @app_commands.describe(wette="rot, schwarz, gerade, ungerade, 1-18, 19-36, 1-12, 13-24, 25-36 oder Zahl 0–36")
     async def roulette(self, i: discord.Interaction, einsatz: Bet, wette: str):
         bet = parse_roulette(wette)
         if bet is None:
-            return await i.response.send_message("Ungültige Wette. Erlaubt: " + ", ".join(OUTSIDE) + " oder eine Zahl 0–36.",
-                                                 ephemeral=True)
+            return await ephemeral(i, "❌ Ungültige Wette. Erlaubt: " + ", ".join(f"`{o}`" for o in OUTSIDE)
+                                   + " oder eine Zahl `0`–`36`.")
         if not await core.take_bet(i, einsatz):
             return
         n = rng.randint(0, 36)
         win = einsatz * roulette_return(bet, n)
         core.credit(i.guild_id, i.user.id, win)
-        color = "🟢" if n == 0 else "🔴" if n in RED else "⚫"
+        tip = pocket(int(bet)) if bet.isdigit() else bet
         await i.response.send_message(
-            embed=core.result(i, "🎡 Roulette", f"Die Kugel fällt auf {color} **{n}**\nDeine Wette: **{bet}**", einsatz, win),
-            view=Again(i.user.id, lambda j: self.roulette.callback(self, j, einsatz, wette)))
+            embed=core.result(i, "🎡 Roulette", f"# {pocket(n)}\nDeine Wette: **{tip}**", einsatz, win),
+            view=Again(i, lambda j: self.roulette.callback(self, j, einsatz, wette)))
 
     @roulette.autocomplete("wette")
     async def _wette(self, i: discord.Interaction, current: str):
@@ -159,22 +173,22 @@ class Casino(commands.Cog):
         reels = spin()
         win = int(einsatz * slots_return(reels))
         core.credit(i.guild_id, i.user.id, win)  # sofort gutschreiben, die Animation ist nur Show
-        await i.response.send_message(embed=emb("🎰 Slots", "| ❔ | ❔ | ❔ |"))
+        spinning = lambda shown: emb("🎰 Slots", "# " + " ".join(shown) + "\nDie Walzen drehen …", BLUE, i.user)
+        await i.response.send_message(embed=spinning(["🌀"] * 3))
         for k in range(1, 3):
             await asyncio.sleep(0.8)
-            shown = reels[:k] + spin()[k:]  # noch drehende Walzen zeigen Zufallssymbole
-            await i.edit_original_response(embed=emb("🎰 Slots", "| " + " | ".join(shown) + " | 🌀"))
+            await i.edit_original_response(embed=spinning(reels[:k] + ["🌀"] * (3 - k)))
         await asyncio.sleep(0.8)
-        text = "| " + " | ".join(reels) + " |\n\n" + ("🎉 Jackpot!" if reels[0] == reels[1] == reels[2]
-                                                     else "Paar – Einsatz zurück" if win else "Leider nichts.")
-        await i.edit_original_response(embed=core.result(i, "🎰 Slots", text, einsatz, win),
-                                       view=Again(i.user.id, lambda j: self.slots.callback(self, j, einsatz)))
+        verdict = ("🎉 **Jackpot!**" if reels[0] == reels[1] == reels[2]
+                   else "Paar – Einsatz zurück" if win else "Leider nichts.")
+        await i.edit_original_response(embed=core.result(i, "🎰 Slots", "# " + " ".join(reels) + "\n" + verdict, einsatz, win),
+                                       view=Again(i, lambda j: self.slots.callback(self, j, einsatz)))
 
     @app_commands.command(description="Kopf oder Zahl – doppelt oder nichts")
     async def muenzwurf(self, i: discord.Interaction, einsatz: Bet):
         if not await core.take_bet(i, einsatz):
             return
-        await i.response.send_message(embed=emb("🪙 Münzwurf", f"Einsatz **{einsatz}** {COIN} – wähle eine Seite!"),
+        await i.response.send_message(embed=emb("🪙 Münzwurf", f"Einsatz {coins(einsatz)}\nWähle eine Seite!", BLUE, i.user),
                                       view=CoinView(i, einsatz))
 
     @app_commands.command(description="Ist die nächste Karte höher oder tiefer?")
@@ -182,8 +196,8 @@ class Casino(commands.Cog):
         if not await core.take_bet(i, einsatz):
             return
         v = HighLowView(i, einsatz)
-        await i.response.send_message(
-            embed=emb("🃏 High-Low", f"Aktuelle Karte: **{v.shown}**\nHöher oder tiefer? Gleich = verloren."), view=v)
+        await i.response.send_message(view=v, embed=emb(
+            "🃏 High-Low", f"# {v.shown}\nEinsatz {coins(einsatz)} · Höher oder tiefer? Gleich = verloren.", BLUE, i.user))
 
 
 async def setup(bot: commands.Bot):

@@ -1,4 +1,4 @@
-"""Gemeinsame Bausteine: SQLite, Zufall, Einsatzprüfung, Basis-View für Spiele."""
+"""Gemeinsame Bausteine: SQLite, Zufall, Einsatzprüfung, einheitlicher Embed-Stil, Basis-View für Spiele."""
 import os
 import random
 import sqlite3
@@ -14,6 +14,9 @@ rng = random.SystemRandom()  # kryptografisch sicherer Zufall für alle Spiele
 MAX_BET = int(os.getenv("MAX_BET", "10000"))
 COIN = "🪙"
 Bet = app_commands.Range[int, 1, MAX_BET]
+
+# Einheitliche Farben: Info, laufendes Spiel, Gewinn, Verlust, neutral
+GOLD, BLUE, GREEN, RED, GREY = (discord.Color(c) for c in (0xF1C40F, 0x5865F2, 0x2ECC71, 0xE74C3C, 0x99AAB5))
 
 # shortcut: synchrones sqlite3 blockiert den Event-Loop kurz; bei sehr großen Servern auf aiosqlite umstellen.
 con = sqlite3.connect(os.getenv("DB_PATH", str(Path(__file__).with_name("bot.db"))))
@@ -70,26 +73,41 @@ def transfer(g: int, src: int, dst: int, amount: int) -> bool:
     return True
 
 
-def emb(title: str, text: str = "", color: discord.Color = discord.Color.gold()) -> discord.Embed:
-    return discord.Embed(title=title, description=text, color=color)
+# --- Stil ---
+def coins(n: int) -> str:
+    """1234 -> **1.234** 🪙"""
+    return f"**{n:,}**".replace(",", ".") + f" {COIN}"
+
+
+def emb(title: str | None, text: str = "", color: discord.Color = GOLD, user: discord.abc.User | None = None) -> discord.Embed:
+    e = discord.Embed(title=title or None, description=text or None, color=color)
+    if user:
+        e.set_author(name=user.display_name, icon_url=user.display_avatar.url)
+    return e
 
 
 def result(i: discord.Interaction, title: str, text: str, bet: int, win: int) -> discord.Embed:
-    color = discord.Color.green() if win > bet else discord.Color.red() if win < bet else discord.Color.light_grey()
-    e = emb(title, text, color)
+    """Ergebnis-Embed aller Spiele: Farbe nach Ausgang, darunter Einsatz / Gewinn / Kontostand."""
     net = win - bet
-    e.set_footer(text=f"Einsatz {bet} · Auszahlung {win} · {net:+d} · Kontostand {user(i.guild_id, i.user.id)['balance']}")
+    e = emb(title, text, GREEN if net > 0 else RED if net < 0 else GREY, i.user)
+    e.add_field(name="Einsatz", value=coins(bet))
+    e.add_field(name="Gewinn" if net >= 0 else "Verlust", value=("+" if net >= 0 else "−") + coins(abs(net)))
+    e.add_field(name="Kontostand", value=coins(user(i.guild_id, i.user.id)["balance"]))
     return e
+
+
+async def ephemeral(i: discord.Interaction, text: str, color: discord.Color = RED) -> None:
+    """Kurze Meldung, die nur der Nutzer sieht (Fehler, Cooldowns, Bestätigungen)."""
+    await i.response.send_message(embed=emb(None, text, color), ephemeral=True)
 
 
 async def take_bet(i: discord.Interaction, bet: int) -> bool:
     """Prüft den Einsatz serverseitig und bucht ihn sofort ab. Antwortet selbst bei Fehlern."""
     if not 1 <= bet <= MAX_BET:
-        await i.response.send_message(f"Einsatz muss zwischen 1 und {MAX_BET} {COIN} liegen.", ephemeral=True)
+        await ephemeral(i, f"❌ Einsatz muss zwischen 1 und {coins(MAX_BET)} liegen.")
         return False
     if not debit(i.guild_id, i.user.id, bet):
-        bal = user(i.guild_id, i.user.id)["balance"]
-        await i.response.send_message(f"Nicht genug Münzen. Kontostand: {bal} {COIN}", ephemeral=True)
+        await ephemeral(i, f"❌ Nicht genug Münzen. Kontostand: {coins(user(i.guild_id, i.user.id)['balance'])}")
         return False
     return True
 
@@ -105,7 +123,7 @@ class BetView(discord.ui.View):
     async def interaction_check(self, i: discord.Interaction) -> bool:
         if i.user.id == self.owner_id:
             return True
-        await i.response.send_message("Das ist nicht dein Spiel.", ephemeral=True)
+        await ephemeral(i, "🚫 Das ist nicht dein Spiel.")
         return False
 
     def finish(self) -> bool:
@@ -120,4 +138,5 @@ class BetView(discord.ui.View):
         if self.finish():
             credit(self.inter.guild_id, self.inter.user.id, self.bet)
             await self.inter.edit_original_response(
-                embed=emb("⌛ Zeit abgelaufen", f"Einsatz von {self.bet} {COIN} wurde erstattet."), view=None)
+                embed=emb("⌛ Zeit abgelaufen", f"Einsatz von {coins(self.bet)} wurde erstattet.", GREY, self.inter.user),
+                view=None)

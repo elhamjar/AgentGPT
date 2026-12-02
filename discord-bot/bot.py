@@ -9,9 +9,9 @@ import core  # noqa: F401  lädt .env und legt die Datenbank an
 
 class Bot(commands.Bot):
     async def setup_hook(self) -> None:
-        for ext in ("cogs.economy", "cogs.casino", "cogs.tables"):
+        for ext in ("cogs.economy", "cogs.casino", "cogs.tables", "cogs.hilfe"):
             await self.load_extension(ext)
-        await self.tree.sync()
+        self.command_ids = {c.name: c.id for c in await self.tree.sync()}  # für anklickbare Befehle in /hilfe
 
 
 bot = Bot(

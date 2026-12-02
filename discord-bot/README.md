@@ -11,6 +11,8 @@ Slash-Command-Bot mit virtueller Währung, Shop und Casino-Spielen. Daten liegen
 
 ## Befehle
 
+`/hilfe` zeigt alle Befehle als Menü mit Kategorien (anklickbar, nur für dich sichtbar).
+
 | Economy | |
 |---|---|
 | `/daily` | Tägliche Belohnung (100 + 25 pro Streak-Tag, max. 350) |
@@ -38,6 +40,12 @@ Slash-Command-Bot mit virtueller Währung, Shop und Casino-Spielen. Daten liegen
 - Nur der Spieler selbst kann seine Buttons drücken; Doppelklicks zahlen nicht doppelt aus.
 - Läuft ein Spiel ohne Entscheidung ab, wird der Einsatz erstattet (Blackjack: automatisch „Stand“, Duell: Herausforderer bekommt Einsatz zurück).
 - Zufall über `random.SystemRandom`.
+
+## UI
+
+Alle Antworten nutzen denselben Embed-Stil aus `core.py` (`emb`, `result`, `ephemeral`, `coins`):
+blau = Spiel läuft, grün = Gewinn, rot = Verlust/Fehler, grau = neutral, gold = Info.
+Spielergebnisse zeigen immer Einsatz · Gewinn/Verlust · Kontostand; Fehler und Cooldowns sieht nur der Nutzer selbst.
 
 ## Konfiguration (`.env`)
 
