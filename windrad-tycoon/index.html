@@ -1297,7 +1297,23 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4000);
 }
 // innerHTML nur bei Änderung setzen, sonst gehen Taps auf Kind-Elemente verloren
-function setHtml(el, html) { if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
+// Nur geänderte Texte/Attribute tauschen statt alles neu aufzubauen: Safari flackert sonst (v. a. bei Emojis), Knöpfe bleiben antippbar
+function patchNodes(a, b) {
+  const bn = [...b.childNodes];
+  if (a.childNodes.length !== bn.length) { a.replaceChildren(...bn); return; }
+  bn.forEach((y, i) => {
+    const x = a.childNodes[i];
+    if (x.nodeName !== y.nodeName) x.replaceWith(y);
+    else if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; }
+    else {
+      for (const { name } of [...x.attributes]) if (!y.hasAttribute(name)) x.removeAttribute(name);
+      for (const { name, value } of y.attributes) if (x.getAttribute(name) !== value) x.setAttribute(name, value);
+      patchNodes(x, y);
+    }
+  });
+}
+const tpl = document.createElement('template');
+function setHtml(el, html) { if (el.dataset.h !== html) { tpl.innerHTML = html; patchNodes(el, tpl.content); el.dataset.h = html; } }
 function windLabel(v) {
   if (iced(P())) return 'Vereist – Rotoren stehen';
   const pf = parkPF(S.view, v * towerMul());
