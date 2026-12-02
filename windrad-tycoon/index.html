@@ -215,6 +215,8 @@
     <div class="info" id="jobBox"></div>
     <h2>Erfolge</h2>
     <div class="info" id="achBox"></div>
+    <h2>Durchgangsziele (neu nach jedem Repowering)</h2>
+    <div class="info" id="runBox"></div>
     <h2>Repowering (Neustart mit Bonus)</h2>
     <div class="info" id="presBox"></div>
     <button id="prestige">Repowering starten</button>
@@ -310,6 +312,26 @@ const QUESTS = {
 };
 const CO2_T = 0.4;           // t CO₂ je MWh Windstrom statt Kohle-/Gasmix
 const HOUSE_MWH = 3.5;       // Jahresverbrauch eines Haushalts
+// Durchgangsziele: setzen sich beim Repowering zurück, je +1 % Einnahmen im laufenden Durchgang
+const RUN_BONUS = 0.01;
+const RUN = [
+  { id: 't25',   name: 'Grundstein',       desc: '25 Turbinen',                         test: () => allTurbines().length >= 25 },
+  { id: 't100',  name: 'Hochlauf',         desc: '100 Turbinen',                        test: () => allTurbines().length >= 100 },
+  { id: 't300',  name: 'Turbinenwald',     desc: '300 Turbinen',                        test: () => allTurbines().length >= 300 },
+  { id: 'e1m',   name: 'Startkapital',     desc: '1 Mio. € verdient',                   test: () => S.earned >= 1e6 },
+  { id: 'e10m',  name: 'Reif fürs Repowering', desc: '10 Mio. € verdient',              test: () => S.earned >= 1e7 },
+  { id: 'e1b',   name: 'Milliardär',       desc: '1 Mrd. € verdient',                   test: () => S.earned >= 1e9 },
+  { id: 'fast',  name: 'Blitzstart',       desc: '10 Mio. € in unter 1 Stunde Spielzeit', test: () => S.earned >= 1e7 && S.stats.time < 3600 },
+  { id: 'site5', name: 'Expansion',        desc: '5 Standorte',                         test: () => Object.keys(S.sites).length >= 5 },
+  { id: 'sites', name: 'Weltweit',         desc: 'Alle Standorte eröffnet',             test: () => Object.keys(S.sites).length === Object.keys(SITES).length },
+  { id: 'mgr',   name: 'Chefetage',        desc: 'Alle Manager eingestellt',            test: () => Object.keys(MGR).every(k => S.mgr[k]) },
+  { id: 'gen',   name: 'Volle Leistung',   desc: 'Rotoren und Generatoren voll ausgebaut', test: () => S.rotor === ROTOR_COST.length && S.gen === GEN_COST.length },
+  { id: 'storm', name: 'Wetterfest',       desc: '3 Stürme ohne Ausfall',               test: () => S.stats.storms >= 3 },
+  { id: 'jobs',  name: 'Lieferkette',      desc: '5 Lieferaufträge erfüllt',            test: () => S.stats.jobs >= 5 },
+  { id: 'gull',  name: 'Goldrausch',       desc: '3 goldene Möwen',                     test: () => S.stats.gulls >= 3 },
+  { id: 'h2',    name: 'Wasserstoffwirtschaft', desc: '1.000 kg H₂ verkauft',          test: () => S.stats.h2Sold >= 1000 },
+  { id: 'stock', name: 'Spekulant',        desc: '100.000 € an der Börse verdient',     test: () => S.stats.stock >= 1e5 },
+];
 // Lackierungen (nur Optik)
 const SKINS = {
   classic: { name: '⚪ Klassisch', ok: () => true },
@@ -466,7 +488,7 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false });
-const fresh = (now = Date.now()) => ({ v: 14, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 15, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 function migrate(s) {
@@ -497,6 +519,7 @@ function migrate(s) {
     const c = s.research?.cur, mega = !!c && !!RESEARCH[c.id]?.mega;
     s = { ...s, v: 14, blitz: 0, skin: 'classic', research: { ...s.research, cur: mega ? null : c, mcur: mega ? c : null } };
   }
+  if (s?.v === 14) s = { ...s, v: 15, run: {} }; // Ziele, die schon erfüllt sind, gibt es beim nächsten Blick
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -514,7 +537,7 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 14 && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 15 && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
   && lvlMax(s.lep, LEP_COST.length) && lvlMax(s.soft, SOFT_COST.length) && lvlMax(s.tut, TUT.length)
@@ -567,6 +590,7 @@ console.assert(seasonOf('cux', 0) === SEASONS[0] && seasonOf('bass', 0) === SEAS
   { const m = migrate({ ...fresh(), v: 13, blitz: undefined, skin: undefined, research: { done: { pitch: true }, cur: { id: 'island', until: 5 } } });
     console.assert(valid(m) && m.research.mcur.id === 'island' && m.research.cur === null && m.skin === 'classic' && !valid({ ...fresh(), skin: '<x>' })
       && !valid({ ...fresh(), research: { done: {}, cur: { id: 'island', until: 1 }, mcur: null } }), 'Migration v14'); }
+  console.assert(valid(migrate({ ...fresh(), v: 14, run: undefined })) && !valid({ ...fresh(), run: { evil: true } }), 'Migration v15');
   console.assert(parseSave(JSON.stringify({ ...fresh(), stocks: { ...newStocks(), vers: { ...newStocks().vers, n: 0, cost: -1.4551915228366852e-11 } } }))?.stocks.vers.cost === 0, 'Rundungsrest Aktien');
   console.assert(!valid({ ...fresh(), view: 'bass' }) && !valid({ ...fresh(), offers: [{ city: '<img>', need: 1, dur: 1, reward: 1 }] }), 'Validierung');
 }
@@ -594,7 +618,7 @@ const running = () => allTurbines().some(t => !t.down && !t.a);
 // Notfall: nichts läuft und nichts ist in Arbeit -> eine Reparatur darf ins Minus gehen (sonst Sackgasse)
 const emergency = () => !running() && !allTurbines().some(t => t.q > 0);
 const achCount = () => ACH.filter(a => S.ach[a.id]).length;
-const bonus = () => (1 + ACH_BONUS * achCount()) * (1 + PRESTIGE_BONUS * S.prestige) * (res('world') ? 1.25 : 1);
+const bonus = () => (1 + ACH_BONUS * achCount() + RUN_BONUS * runCount()) * (1 + PRESTIGE_BONUS * S.prestige) * (res('world') ? 1.25 : 1);
 const towerMul = () => 1 + 0.04 * S.tower;
 const hubWind = p => p.wind * towerMul();
 const iced = p => p.event?.type === 'eis' && !p.heat;
@@ -840,7 +864,12 @@ const ACH = [
   { id: 'stock', name: 'Börsenhai',              desc: '100.000 € an der Börse verdient',  test: () => S.stats.stock >= 1e5 },
   { id: 'pres', name: 'Repowering',              desc: 'Einmal mit Bonus neu gestartet',   test: () => S.prestige > 0 },
 ];
+const runCount = () => RUN.filter(a => S.run[a.id]).length;
 function checkAch() {
+  for (const a of RUN) if (!S.run[a.id] && a.test()) {
+    S.run[a.id] = true;
+    toast(`🎯 Durchgangsziel: ${a.name} (+${RUN_BONUS * 100} % in diesem Durchgang)`); ping(1175);
+  }
   for (const a of ACH) if (!S.ach[a.id] && a.test()) {
     S.ach[a.id] = true;
     toast(`🏆 Erfolg: ${a.name} (+${ACH_BONUS * 100} % Einnahmen)`); ping(1318); confetti();
@@ -1400,6 +1429,8 @@ function renderGoals() {
   }
   setHtml($('achBox'), `${achCount()}/${ACH.length} erreicht · Bonus <b>+${pct(ACH_BONUS * achCount())}</b> Einnahmen
     <div class="ach">${ACH.map(a => S.ach[a.id] ? `<span class="done">🏆</span><span class="done"><b>${a.name}</b> – ${a.desc}</span>` : `<span>○</span><span>${a.name} – ${a.desc}</span>`).join('')}</div>`);
+  setHtml($('runBox'), `${runCount()}/${RUN.length} erreicht · Bonus in diesem Durchgang <b>+${pct(RUN_BONUS * runCount())}</b> Einnahmen
+    <div class="ach">${RUN.map(a => S.run[a.id] ? `<span class="done">🎯</span><span class="done"><b>${a.name}</b> – ${a.desc}</span>` : `<span>○</span><span>${a.name} – ${a.desc}</span>`).join('')}</div>`);
   const g = prestigeGain(S.earned);
   setHtml($('presBox'), `Alte Turbinen durch neue ersetzen: Neustart, dafür dauerhaft <b>+${pct(PRESTIGE_BONUS)}</b> Einnahmen je Bonuspunkt.<br>
     Aktuell: <b>${S.prestige}</b> Punkte (+${pct(PRESTIGE_BONUS * S.prestige)}) · In diesem Durchgang verdient: ${fmtMoney(S.earned)}<br>
