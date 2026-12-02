@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b2a3f">
+<title>Windpark Cuxhaven</title>
+<style>
+  :root { --bg:#0b2a3f; --panel:#123a55; --text:#e8f1f7; --muted:#9bb6c9; --accent:#ffcc33; --good:#5fd38d; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-tap-highlight-color:transparent; }
+  body { max-width:640px; margin:0 auto; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  h1 { font-size:18px; margin:12px 16px 0; }
+  h1 small { color:var(--muted); font-weight:400; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:10px 16px; }
+  .stat { background:var(--panel); border-radius:12px; padding:8px 10px; min-width:0; }
+  .stat small { display:block; color:var(--muted); font-size:12px; }
+  .stat b { font-size:17px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  canvas { display:block; width:100%; height:42vh; min-height:220px; max-height:420px; }
+  .wind { padding:10px 16px 0; }
+  .wind .row { display:flex; justify-content:space-between; font-size:14px; color:var(--muted); }
+  .wind b { color:var(--text); font-variant-numeric:tabular-nums; }
+  .bar { position:relative; height:12px; background:linear-gradient(90deg,#4aa3df 0,#5fd38d 40%,#ffcc33 70%,#ff6b6b 100%); border-radius:6px; overflow:hidden; margin-top:4px; }
+  .bar i { position:absolute; inset:0 0 0 auto; background:#0a2233; } /* deckt den Teil über dem aktuellen Wind ab */
+  .bar span { position:absolute; top:0; bottom:0; width:2px; background:#fff6; }
+  main { padding:12px 16px 24px; display:flex; flex-direction:column; gap:10px; }
+  button { font:inherit; font-weight:600; color:#1b1b1b; background:var(--accent); border:0; border-radius:12px; padding:14px 16px; min-height:56px; cursor:pointer; touch-action:manipulation; }
+  button:active:not(:disabled) { transform:scale(.98); }
+  button:disabled { background:#3d5668; color:#9fb4c4; }
+  button.ghost { background:transparent; color:var(--muted); border:1px solid #2d5470; min-height:44px; font-weight:400; }
+  .info { background:var(--panel); border-radius:12px; padding:10px 12px; font-size:14px; color:var(--muted); }
+  .info b { color:var(--text); }
+  #toast { position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom)); transform:translate(-50%,150%); max-width:calc(100% - 32px); background:#fff; color:#123; padding:12px 16px; border-radius:12px; box-shadow:0 6px 24px #0008; transition:transform .3s; z-index:9; }
+  #toast.show { transform:translate(-50%,0); }
+</style>
+</head>
+<body>
+<h1>🌊 Windpark Cuxhaven <small>Offshore-Tycoon</small></h1>
+<div class="stats">
+  <div class="stat"><small>Kapital</small><b id="money">–</b></div>
+  <div class="stat"><small>Einnahmen</small><b id="income">–</b></div>
+  <div class="stat"><small>Leistung</small><b id="power">–</b></div>
+</div>
+<canvas id="sea" aria-label="Windpark auf der Nordsee"></canvas>
+<div class="wind">
+  <div class="row"><span>Wind <b id="windv">–</b></span><span id="windstate">–</span></div>
+  <div class="bar" role="meter" aria-label="Windgeschwindigkeit" aria-valuemin="0" aria-valuemax="30" id="windbar">
+    <i id="windfill"></i><span style="left:10%"></span><span style="left:40%"></span><span style="left:83.3%"></span>
+  </div>
+</div>
+<main>
+  <button id="buy">Turbine bauen</button>
+  <div class="info" id="park">–</div>
+  <button class="ghost" id="reset">Spielstand zurücksetzen</button>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+// --- Balancing ---
+const RATED_MW = 3;          // Nennleistung pro Turbine
+const EUR_PER_MWS = 2;       // Spielgeld pro MW und Sekunde
+const BASE_COST = 400, COST_GROWTH = 1.2, START_MONEY = 500;
+const CUT_IN = 3, RATED_WIND = 12, CUT_OUT = 25; // m/s
+const OFFLINE_CAP_S = 8 * 3600, OFFLINE_LOAD = 0.4; // Offline: pauschal 40 % Auslastung, max. 8 h
+const SAVE_KEY = 'windpark-cux';
+
+// Leistungskurve: 0 unter Cut-in, ~v³ bis Nennwind, dann voll, ab Cut-out Abschaltung.
+const powerFactor = v => v < CUT_IN || v >= CUT_OUT ? 0 : v >= RATED_WIND ? 1
+  : (v ** 3 - CUT_IN ** 3) / (RATED_WIND ** 3 - CUT_IN ** 3);
+const turbineCost = owned => Math.round(BASE_COST * COST_GROWTH ** (owned - 1));
+const offlineEarnings = (turbines, secs) => turbines * RATED_MW * OFFLINE_LOAD * EUR_PER_MWS * Math.min(secs, OFFLINE_CAP_S);
+
+console.assert(powerFactor(2) === 0 && powerFactor(CUT_IN) === 0 && powerFactor(12) === 1 && powerFactor(26) === 0, 'powerFactor Grenzen');
+console.assert(powerFactor(7) > 0.1 && powerFactor(7) < powerFactor(9), 'powerFactor monoton');
+console.assert(turbineCost(1) === BASE_COST && turbineCost(2) === 480, 'turbineCost');
+console.assert(offlineEarnings(1, 1e9) === offlineEarnings(1, OFFLINE_CAP_S), 'offline cap');
+
+// --- Spielstand ---
+const fresh = () => ({ v: 1, money: START_MONEY, turbines: 1, earned: 0, wind: 8, last: Date.now() });
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (s && s.v === 1 && Number.isFinite(s.money) && Number.isInteger(s.turbines) && s.turbines >= 1 && Number.isFinite(s.last)) return s;
+  } catch (e) { /* kaputter oder gesperrter Speicher -> neues Spiel */ }
+  return fresh();
+}
+function save() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* privater Modus: Spiel läuft ohne Speichern */ }
+}
+let S = load();
+
+// --- Wind: driftet zu einem Zielwert, der alle 20–60 s wechselt, plus Böen ---
+let windTarget = S.wind, nextTargetAt = 0;
+function updateWind(dt, now) {
+  if (now >= nextTargetAt) {
+    windTarget = 2 + (Math.random() + Math.random()) * 8; // 2–18 m/s, meist um 10
+    nextTargetAt = now + 20000 + Math.random() * 40000;
+  }
+  S.wind += (windTarget - S.wind) * Math.min(1, dt * 0.15) + (Math.random() - 0.5) * Math.sqrt(dt) * 1.2;
+  S.wind = Math.max(0, Math.min(30, S.wind));
+}
+const currentMW = () => S.turbines * RATED_MW * powerFactor(S.wind);
+
+// --- Simulation (ein Pfad für laufendes Spiel, Hintergrund-Tab und Offline-Zeit) ---
+function tick(now) {
+  const dt = (now - S.last) / 1000;
+  S.last = now;
+  if (dt > 5) { // Tab war weg oder Spiel geschlossen
+    const gain = offlineEarnings(S.turbines, dt);
+    S.money += gain; S.earned += gain;
+    if (gain >= 1) toast(`Während du weg warst (${fmtDuration(Math.min(dt, OFFLINE_CAP_S))}): +${fmtMoney(gain)}`);
+    return;
+  }
+  if (dt <= 0) return;
+  updateWind(dt, now);
+  const gain = currentMW() * EUR_PER_MWS * dt;
+  S.money += gain; S.earned += gain;
+}
+
+// --- Formatierung ---
+const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nfC = new Intl.NumberFormat('de-DE', { notation: 'compact', maximumFractionDigits: 2 });
+const fmtMoney = x => (Math.abs(x) < 1e6 ? nf0.format(Math.floor(x)) : nfC.format(x)) + ' €';
+const fmtDuration = s => s < 3600 ? `${Math.round(s / 60)} min` : `${nf1.format(s / 3600)} h`;
+
+// --- UI ---
+const $ = id => document.getElementById(id);
+let toastTimer;
+function toast(msg) {
+  $('toast').textContent = msg; $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4000);
+}
+function windLabel(v) {
+  if (v < CUT_IN) return 'Flaute – Rotoren stehen';
+  if (v >= CUT_OUT) return 'Sturm – Abschaltung!';
+  if (v >= RATED_WIND) return 'Volllast';
+  return `${Math.round(powerFactor(v) * 100)} % Auslastung`;
+}
+function renderHud() {
+  const mw = currentMW(), cost = turbineCost(S.turbines);
+  $('money').textContent = fmtMoney(S.money);
+  $('income').textContent = nf1.format(mw * EUR_PER_MWS) + ' €/s';
+  $('power').textContent = nf1.format(mw) + ' MW';
+  $('windv').textContent = nf1.format(S.wind) + ' m/s';
+  $('windstate').textContent = windLabel(S.wind);
+  $('windfill').style.width = (100 - S.wind / 30 * 100) + '%';
+  $('windbar').setAttribute('aria-valuenow', S.wind.toFixed(1));
+  $('buy').textContent = `Turbine bauen – ${fmtMoney(cost)}`;
+  $('buy').disabled = S.money < cost;
+  $('park').innerHTML = `<b>${S.turbines}</b> Turbine${S.turbines > 1 ? 'n' : ''} à ${RATED_MW} MW · Nennleistung <b>${S.turbines * RATED_MW} MW</b><br>
+    Gesamt verdient: <b>${fmtMoney(S.earned)}</b><br>
+    Anlauf ab ${CUT_IN} m/s · Volllast ab ${RATED_WIND} m/s · Abschaltung ab ${CUT_OUT} m/s`;
+}
+$('buy').addEventListener('click', () => {
+  const cost = turbineCost(S.turbines);
+  if (S.money < cost) return;
+  S.money -= cost; S.turbines++;
+  save(); renderHud();
+});
+$('reset').addEventListener('click', () => {
+  if (!confirm('Wirklich neu anfangen? Der Spielstand geht verloren.')) return;
+  S = fresh(); save(); renderHud();
+});
+
+// --- Zeichnen ---
+const cv = $('sea'), ctx = cv.getContext('2d');
+let W = 0, H = 0;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), r = cv.getBoundingClientRect();
+  W = r.width; H = r.height;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize);
+
+let rotorAngle = 0, rotorSpeed = 0, cloudX = 0, waveT = 0;
+function drawTurbine(x, y, s, angle) {
+  const h = 150 * s, blade = 58 * s;
+  ctx.fillStyle = '#f2c230'; ctx.fillRect(x - 4 * s, y - 14 * s, 8 * s, 16 * s);   // gelbes Übergangsstück
+  ctx.fillStyle = '#eef3f6';
+  ctx.beginPath(); ctx.moveTo(x - 4 * s, y - 14 * s); ctx.lineTo(x - 2 * s, y - h); ctx.lineTo(x + 2 * s, y - h); ctx.lineTo(x + 4 * s, y - 14 * s); ctx.fill();
+  ctx.fillRect(x - 5 * s, y - h - 4 * s, 12 * s, 7 * s);                          // Gondel
+  ctx.save(); ctx.translate(x, y - h); ctx.rotate(angle);
+  for (let i = 0; i < 3; i++) {
+    ctx.rotate(Math.PI * 2 / 3);
+    ctx.beginPath(); ctx.moveTo(-1.6 * s, 0); ctx.quadraticCurveTo(-3.5 * s, -blade * 0.3, -0.6 * s, -blade); ctx.lineTo(1.6 * s, 0); ctx.fill();
+  }
+  ctx.fillStyle = '#c9d3da'; ctx.beginPath(); ctx.arc(0, 0, 2.5 * s, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function draw(dt) {
+  const horizon = H * 0.45, front = H * 0.93, k = Math.min(H / 300, W / 360);
+  const storm = Math.max(0, (S.wind - 15) / 15);
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, storm > 0 ? `rgb(${80 - storm * 30},${130 - storm * 50},${170 - storm * 60})` : '#5aa0d0');
+  sky.addColorStop(1, '#cfe6f3');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
+  const sea = ctx.createLinearGradient(0, horizon, 0, H);
+  sea.addColorStop(0, '#3d7896'); sea.addColorStop(1, '#173f58');
+  ctx.fillStyle = sea; ctx.fillRect(0, horizon, W, H - horizon);
+
+  // Wolken ziehen mit dem Wind
+  cloudX = (cloudX + S.wind * dt * 3) % (W + 200);
+  ctx.fillStyle = '#ffffffcc';
+  for (let i = 0; i < 3; i++) {
+    const cx = (cloudX + i * (W + 200) / 3) % (W + 200) - 100, cy = horizon * (0.2 + i * 0.22);
+    ctx.beginPath(); ctx.ellipse(cx, cy, 40 * k, 10 * k, 0, 0, 7); ctx.ellipse(cx + 20 * k, cy - 6 * k, 24 * k, 9 * k, 0, 0, 7); ctx.fill();
+  }
+  // Wellen: höher und schneller bei mehr Wind
+  waveT += dt * (0.5 + S.wind * 0.08);
+  ctx.strokeStyle = '#ffffff33'; ctx.lineWidth = 1;
+  for (let r = 1; r <= 8; r++) {
+    const y = horizon + (H - horizon) * (r / 9) ** 1.6, amp = (0.5 + S.wind * 0.12) * (r / 8);
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 8) ctx.lineTo(x, y + Math.sin(x * 0.05 / (r / 8 + 0.2) + waveT + r) * amp);
+    ctx.stroke();
+  }
+
+  // Rotor: Drehzahl steigt bis Nennwind, steht bei Flaute und Sturm
+  const targetSpeed = powerFactor(S.wind) > 0 ? Math.min(S.wind, RATED_WIND) / RATED_WIND * 3 : 0;
+  rotorSpeed += (targetSpeed - rotorSpeed) * Math.min(1, dt * 0.8);
+  rotorAngle += rotorSpeed * dt;
+
+  // Reihen: vorne 4 Plätze, jede Reihe dahinter 2 mehr; volle Reihen zuerst, letzte Reihe verteilt
+  const rows = [];
+  for (let left = S.turbines, r = 0; left > 0; r++) { const n = Math.min(left, 4 + r * 2); rows.push(n); left -= n; }
+  for (let r = rows.length - 1; r >= 0; r--) {
+    const depth = 1 / (1 + r * 0.9), y = horizon + (front - horizon) * depth, s = k * depth * 0.95;
+    for (let j = 0; j < rows[r]; j++) {
+      const x = (j + 0.5 + (r % 2) * 0.5) / (rows[r] + (r % 2)) * W; // ungerade Reihen auf Lücke versetzt
+      drawTurbine(x, y, s, rotorAngle + (r * 7 + j) * 0.9);
+    }
+  }
+}
+
+// --- Hauptschleife ---
+let lastFrame = performance.now(), lastHud = 0, lastSave = Date.now();
+function frame(t) {
+  const now = Date.now(), dt = Math.min((t - lastFrame) / 1000, 0.1);
+  lastFrame = t;
+  tick(now);
+  draw(dt);
+  if (t - lastHud > 200) { renderHud(); lastHud = t; }
+  if (now - lastSave > 5000) { save(); lastSave = now; }
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else tick(Date.now()); });
+addEventListener('pagehide', save);
+
+resize();
+tick(Date.now()); // Offline-Fortschritt sofort beim Laden
+renderHud();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
