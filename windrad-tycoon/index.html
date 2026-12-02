@@ -231,7 +231,7 @@ const PORT_COST = [15000, 60000, 200000];               // Wartungshafen je Park
 const LIDAR_COST = [35000], RADAR_COST = [25000];       // einmalige Upgrades (Stufe 0/1)               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
 const MGR = {
   build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
-  trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch, sobald der Preis über 3 €/kg liegt', cost: 30000 },
+  trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch in Paketen ab 100 kg, sobald der Preis über 3 €/kg liegt', cost: 30000 },
   jobs:  { name: '📋 Disponent', desc: 'Nimmt automatisch den leichtesten Lieferauftrag an', cost: 40000 },
   repair: { name: '🔧 Werkstattleiter', desc: 'Repariert Defekte sofort und wartet abgenutzte Turbinen im idealen Moment: bei Flaute, Vereisung oder billigem Strom, nie kurz vor einem Sturm. Ab 50 % Zustand sofort', cost: 60000 },
   stock: { name: '💹 Börsenmakler', desc: 'Kauft Aktien, die ein laufendes Ereignis antreibt, und Schnäppchen unter 85 % des Grundwerts (max. 20 % deines Kapitals je Kauf), verkauft, wenn der Schub vorbei ist', cost: 75000 },
@@ -735,7 +735,11 @@ function runManagers(now, quiet) {
       if (!quiet) logMsg(`👷 Bauleiter kauft ${best.name} für ${fmtMoney(best.cost)}`);
     }
   }
-  if (S.mgr.trade === 1 && S.h2Price >= 3 && S.h2 >= 1) sellH2(quiet);
+  if (S.mgr.trade === 1 && S.h2Price >= 3 && S.h2 >= 100) { // in Paketen, sonst ein Verkauf (und eine Meldung) pro Bild
+    const kg = Math.floor(S.h2), price = S.h2Price;
+    sellH2(true);
+    if (!quiet) logMsg(`💼 H₂-Händler verkauft ${nf0.format(kg)} kg zu ${nf1.format(price)} €/kg`);
+  }
   if (S.mgr.jobs === 1 && !S.job && S.offers.length) {
     const i = S.offers.reduce((bi, o, j, a) => o.need / o.dur < a[bi].need / a[bi].dur ? j : bi, 0);
     acceptOffer(i, now);
