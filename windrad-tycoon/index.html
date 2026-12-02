@@ -40,6 +40,8 @@
   button.up small { font-weight:400; font-size:13px; color:#3a5366; }
   button.up:disabled small { color:inherit; }
   button.ghost { background:transparent; color:var(--muted); border:1px solid #2d5470; min-height:44px; font-weight:400; }
+  summary { min-height:48px; padding:12px; background:var(--panel); border-radius:12px; cursor:pointer; font-weight:600; touch-action:manipulation; }
+  details[open] > summary { margin-bottom:6px; }
   #list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
   #list li { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; background:var(--panel); border-radius:12px; padding:6px 6px 6px 12px; }
   #list li.down { box-shadow:inset 0 0 0 2px var(--bad); }
@@ -93,7 +95,10 @@
   <section data-panel="park">
     <button id="buy">Turbine bauen</button>
     <button id="maintAll" class="green">Alle warten</button>
-    <ul id="list"></ul>
+    <details id="turbines" open>
+      <summary id="listSum">Turbinen</summary>
+      <ul id="list"></ul>
+    </details>
     <div class="info" id="park">–</div>
   </section>
   <section data-panel="up" hidden>
@@ -328,6 +333,7 @@ $('contract').addEventListener('click', act(() => {
   else if (S.money >= CONTRACT_COST) { S.money -= CONTRACT_COST; S.contract = S.contractOn = true; }
 }));
 $('maintAll').addEventListener('click', act(maintainAll));
+$('turbines').addEventListener('toggle', renderHud);
 $('list').addEventListener('click', e => {
   const b = e.target.closest('button[data-i]');
   if (b) act(() => { if (!maintain(+b.dataset.i)) toast('Nicht genug Geld für die Wartung'); })();
@@ -466,7 +472,9 @@ function renderHud() {
     ? `<b>Wartungsvertrag: ${S.contractOn ? 'AN' : 'PAUSIERT'}</b><small>${S.contractOn ? 'Tippen zum Pausieren' : 'Tippen zum Fortsetzen'} · wartet ab ${CONTRACT_AT} % Zustand, repariert Defekte, auch offline · +${Math.round((CONTRACT_FEE - 1) * 100)} % Aufpreis</small>`
     : `<b>Wartungsvertrag abschließen</b><small>Wartet automatisch ab ${CONTRACT_AT} % Zustand und repariert Defekte in allen Parks, auch offline. +${Math.round((CONTRACT_FEE - 1) * 100)} % auf die Wartungskosten – ${fmtMoney(CONTRACT_COST)}</small>`);
   $('contract').disabled = !S.contract && S.money < CONTRACT_COST;
-  if (!$('list').closest('section').hidden) renderList();
+  const avg = p.turbines.reduce((s, t) => s + t.cond, 0) / n;
+  $('listSum').textContent = `Turbinen (${n}) · Ø Zustand ${Math.floor(avg)} %${down ? ` · ⚠ ${down} defekt` : ''}`;
+  if (!$('list').closest('section').hidden && $('turbines').open) renderList();
   if (!$('map').closest('section').hidden) renderWorld();
   setHtml($('park'), `<b>${n}</b> Turbine${n > 1 ? 'n' : ''} à ${mwEach()} MW · Nennleistung <b>${n * mwEach()} MW</b>${down ? ` · <b>${down}</b> defekt` : ''}<br>
     ${site.region} · Ø Wind ${nfMax1.format(site.wind)} m/s · Strompreis ${Math.round(site.price * 100)} %<br>
