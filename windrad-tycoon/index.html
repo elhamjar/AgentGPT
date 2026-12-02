@@ -241,7 +241,8 @@
     <div class="info" id="rank"></div>
     <canvas id="valChart" aria-label="Verlauf des Firmenwerts"></canvas>
     <h2>Klimabilanz</h2>
-    <div class="info" id="climate"></div>
+    <div class="info" id="climate">🌍 CO₂ eingespart: <b id="co2"></b> · Strom geliefert: <b id="mwhTot"></b><br>
+      🏠 Deine Parks versorgen gerade rechnerisch <b id="houses"></b> Haushalte</div>
     <h2>Ereignisse (alle Parks)</h2>
     <div class="info"><ul class="log" id="log"></ul></div>
   </section>
@@ -1530,13 +1531,19 @@ function renderQuests() {
 const companyValue = () => S.money - S.debt + Object.values(S.stocks).reduce((a, x) => a + x.n * x.p, 0) + nameplate() * 20000;
 const rivalValue = r => r.base * (1 + S.stats.time / r.T) ** r.e;
 const rankOf = () => 1 + RIVALS.filter(r => rivalValue(r) > companyValue()).length;
+let mwSmooth = 0;
+const setText = (el, txt) => { if (el.textContent !== txt) el.textContent = txt; };
 function renderInfo() {
   const rows = [...RIVALS.map(r => ({ name: r.name, v: rivalValue(r) })), { name: '⭐ Deine Firma', v: companyValue(), me: true }].sort((a, b) => b.v - a.v);
   setHtml($('rank'), `<table>${rows.map((r, i) => `<tr${r.me ? ' class="me"' : ''}><td>${i + 1}. ${r.name}</td><td>${fmtMoney(r.v)}</td></tr>`).join('')}</table>
     <small>Firmenwert = Kapital − Kredit + Depot + 20.000 € je MW Nennleistung. Die Konkurrenz wächst mit der Spielzeit.</small>`);
+  // nur Zahlen tauschen statt das Feld neu aufzubauen (Safari flackert sonst bei den Emojis); Haushalte geglättet, 3 Stellen
   const mwNow = Object.keys(S.sites).reduce((a, k) => a + (flow[k]?.prod || 0), 0);
-  setHtml($('climate'), `🌍 CO₂ eingespart: <b>${fmtNum(Math.round(S.stats.mwh * CO2_T))} t</b> · Strom geliefert: <b>${fmtNum(Math.round(S.stats.mwh))} MWh</b><br>
-    🏠 Deine Parks versorgen gerade rechnerisch <b>${fmtNum(Math.round(mwNow * 8760 / HOUSE_MWH))}</b> Haushalte`);
+  mwSmooth += (mwNow - mwSmooth) * (mwSmooth ? 0.05 : 1);
+  const houses = mwSmooth * 8760 / HOUSE_MWH, mag = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, houses))) - 2);
+  setText($('co2'), `${fmtNum(Math.round(S.stats.mwh * CO2_T))} t`);
+  setText($('mwhTot'), `${fmtNum(Math.round(S.stats.mwh))} MWh`);
+  setText($('houses'), fmtNum(Math.round(houses / mag) * mag));
   setHtml($('parkTable'), `<table><tr><th>Park</th><th>Turb.</th><th>Ø Zust.</th><th>Wind</th><th>€/s</th></tr>${Object.entries(S.sites).map(([id, q]) =>
     `<tr><td>${SITES[id].flag} ${SITES[id].name}${q.event ? ' ' + EVENTS[q.event.type].label.split(' ')[0] : ''}</td><td>${q.turbines.length}${q.turbines.some(t => t.down) ? ' ⚠' : ''}</td>`
     + `<td>${Math.floor(q.turbines.reduce((a, t) => a + t.cond, 0) / q.turbines.length)} %</td><td>${nf1.format(q.wind)}</td><td>${nf1.format(flow[id]?.eps || 0)}</td></tr>`).join('')}</table>`);
