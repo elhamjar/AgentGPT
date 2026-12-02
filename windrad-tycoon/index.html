@@ -222,6 +222,7 @@
     <div id="skins"></div>
     <h2>Spielstand</h2>
     <div class="row2"><button id="export" class="ghost">Exportieren</button><button id="import" class="ghost">Importieren</button></div>
+    <textarea id="saveCode" hidden rows="3" style="width:100%;margin-top:8px;font-size:12px" aria-label="Spielstand-Code"></textarea>
     <button class="ghost" id="reset">Spielstand zurücksetzen</button>
   </section>
   <section data-panel="stock" hidden>
@@ -878,9 +879,18 @@ function siteAction(id) {
   S.view = id; showTab('park');
   toast(`${SITES[id].flag} Windpark ${SITES[id].name} eröffnet!`); ping(1318);
 }
+// Bestätigung per zweitem Tippen: confirm()/prompt() sind im eingebetteten Artifact-Rahmen gesperrt
+const armedAt = {};
+function confirmTap(btn, msg) {
+  if (Date.now() - (armedAt[btn.id] || 0) < 6000) { armedAt[btn.id] = 0; btn.textContent = btn.dataset.label; return true; }
+  armedAt[btn.id] = Date.now(); btn.dataset.label ??= btn.textContent; btn.textContent = '⚠️ Nochmal tippen zum Bestätigen';
+  toast(msg);
+  setTimeout(() => { if (Date.now() - armedAt[btn.id] >= 6000) btn.textContent = btn.dataset.label; }, 6100);
+  return false;
+}
 function doPrestige() {
   const g = prestigeGain(S.earned);
-  if (S.earned < PRESTIGE_MIN || !confirm(`Repowering: Alle Parks, Geld, Aktien und Technik werden zurückgesetzt. Du erhältst ${g} Bonuspunkt(e) = dauerhaft +${g * PRESTIGE_BONUS * 100} % Einnahmen. Erfolge bleiben. Fortfahren?`)) return;
+  if (S.earned < PRESTIGE_MIN || !confirmTap($('prestige'), `⚠️ Parks, Geld, Aktien und Technik werden zurückgesetzt – du erhältst ${g} Bonuspunkt(e) = dauerhaft +${g * PRESTIGE_BONUS * 100} % Einnahmen. Zum Bestätigen nochmal tippen.`)) return;
   const keep = { prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats: S.stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin };
   S = { ...fresh(), ...keep }; sel = S.view; showTab('park');
   toast(`♻️ Repowering abgeschlossen: jetzt +${Math.round(S.prestige * PRESTIGE_BONUS * 100)} % Einnahmen`);
@@ -1146,20 +1156,21 @@ $('sound').addEventListener('click', act(() => { S.sound = !S.sound; }));
 $('export').addEventListener('click', () => {
   save();
   const code = btoa(JSON.stringify(S));
+  const box = $('saveCode'); box.hidden = false; box.value = code; box.select();
   (navigator.clipboard?.writeText(code) ?? Promise.reject()).then(() => toast('📋 Spielstand in die Zwischenablage kopiert'),
-    () => prompt('Spielstand-Code kopieren:', code));
+    () => toast('📋 Code im Feld unten markiert – kopieren und gut aufheben'));
 });
 $('import').addEventListener('click', () => {
-  const code = prompt('Spielstand-Code einfügen:');
-  if (!code) return;
+  const box = $('saveCode'), code = box.hidden ? '' : box.value.trim();
+  if (!code) { box.hidden = false; box.value = ''; box.placeholder = 'Spielstand-Code hier einfügen, dann nochmal „Importieren“ tippen'; box.focus(); return; }
   let s = null;
   try { s = parseSave(atob(code.trim())); } catch (e) { try { s = parseSave(code); } catch (e2) { /* ungültig */ } }
   if (!s) { toast('❌ Ungültiger Spielstand-Code'); return; }
-  S = s; sel = S.view; save(); renderHud(); toast('✅ Spielstand geladen');
+  S = s; sel = S.view; save(); renderHud(); box.hidden = true; toast('✅ Spielstand geladen');
 });
 $('reset').addEventListener('click', () => {
-  if (!confirm('Wirklich neu anfangen? Der Spielstand geht komplett verloren (auch Erfolge).')) return;
-  S = fresh(); sel = S.view; save(); renderHud();
+  if (!confirmTap($('reset'), '⚠️ Wirklich neu anfangen? Der Spielstand geht komplett verloren (auch Erfolge). Zum Bestätigen nochmal tippen.')) return;
+  S = fresh(); sel = S.view; save(); renderHud(); $('saveCode').hidden = true;
 });
 function showTab(name) {
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
