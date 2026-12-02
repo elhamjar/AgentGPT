@@ -491,11 +491,17 @@ const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h
   && Object.hasOwn(s.sites, s.view);
 function parseSave(text) {
   const s = migrate(JSON.parse(text));
+  // Rundungsrest nach Aktienverkauf (bis v13 möglich, z. B. -1e-11) macht den Spielstand nicht ungültig
+  for (const x of Object.values(s?.stocks ?? {})) if (x?.cost < 0) x.cost = 0;
   return valid(s) ? s : null;
 }
+let saveRescued = false;
 function load() {
-  try { return parseSave(localStorage.getItem(SAVE_KEY)) || fresh(); }
-  catch (e) { return fresh(); } // kaputter oder gesperrter Speicher -> neues Spiel
+  let raw = null;
+  try { raw = localStorage.getItem(SAVE_KEY); const s = parseSave(raw); if (s) return s; } catch (e) { /* kaputt oder gesperrt */ }
+  // shortcut: Sicherung lässt sich nur per Code-Update zurückholen, Knopf erst wenn das je wieder nötig wird
+  if (raw) try { localStorage.setItem(SAVE_KEY + '-bak', raw); saveRescued = true; } catch (e) { /* Speicher gesperrt */ }
+  return fresh(); // nicht lesbarer Stand -> neues Spiel, der alte bleibt als Sicherung liegen
 }
 function save() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* privater Modus: Spiel läuft ohne Speichern */ }
@@ -522,6 +528,7 @@ console.assert(seasonOf('cux', 0) === SEASONS[0] && seasonOf('bass', 0) === SEAS
   console.assert(migrate({ ...fresh(), v: 11, serr: undefined, sites: { cux: { ...fresh().sites.cux, area: undefined, citizen: undefined } } }).sites.cux.citizen === false && !valid({ ...fresh(), serr: 3 }), 'Migration v12');
   console.assert(valid(migrate({ ...fresh(), v: 12, research: undefined, quests: undefined })) && !valid({ ...fresh(), research: { done: { evil: true }, cur: null } })
     && !valid({ ...fresh(), quests: { d: 0, list: [{ k: '<b>', base: 0, need: 1, reward: 1, claimed: false }] } }), 'Migration v13');
+  console.assert(parseSave(JSON.stringify({ ...fresh(), stocks: { ...newStocks(), vers: { ...newStocks().vers, n: 0, cost: -1.4551915228366852e-11 } } }))?.stocks.vers.cost === 0, 'Rundungsrest Aktien');
   console.assert(!valid({ ...fresh(), view: 'bass' }) && !valid({ ...fresh(), offers: [{ city: '<img>', need: 1, dur: 1, reward: 1 }] }), 'Validierung');
 }
 
@@ -730,7 +737,7 @@ function stepStocks(dt, now) {
 function trade(k, n, quiet) { // n > 0 kaufen, n < 0 verkaufen; 1 % Gebühr
   const x = S.stocks[k];
   if (n > 0) { const c = n * x.p * (1 + STOCK_FEE); if (S.money < c) return; S.money -= c; x.n += n; x.cost += c; if (!quiet) ping(880); }
-  else if (x.n > 0) { n = Math.min(-n, x.n); const g = n * x.p * (1 - STOCK_FEE), c = x.cost * n / x.n; S.money += g; S.stats.stock += g - c; x.cost -= c; x.n -= n; if (!quiet) ping(660); }
+  else if (x.n > 0) { n = Math.min(-n, x.n); const g = n * x.p * (1 - STOCK_FEE), c = x.cost * n / x.n; S.money += g; S.stats.stock += g - c; x.n -= n; x.cost = x.n ? Math.max(0, x.cost - c) : 0; if (!quiet) ping(660); }
 }
 const maxBuy = k => Math.max(0, Math.floor(S.money / (S.stocks[k].p * (1 + STOCK_FEE))));
 const countDown = () => allTurbines().filter(t => t.down).length;
@@ -1807,6 +1814,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 resize();
 tick(Date.now()); // Offline-Fortschritt sofort beim Laden
 renderHud();
+if (saveRescued) toast('⚠️ Alter Spielstand war nicht lesbar – er wurde als Sicherung aufbewahrt, nicht gelöscht');
 requestAnimationFrame(frame);
 </script>
 </body>
