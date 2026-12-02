@@ -42,7 +42,7 @@
   .tabs button { min-height:44px; padding:8px 0; font-size:13px; background:var(--panel); color:var(--text); }
   .tut { border:1px solid var(--accent); color:var(--text); }
   .tut button { margin-top:8px; min-height:44px; width:100%; }
-  #chart { height:120px; min-height:0; background:#0a2233; border-radius:12px; }
+  #chart, #priceChart { height:120px; width:100%; min-height:0; background:#0a2233; border-radius:12px; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
   td, th { padding:4px 2px; text-align:right; white-space:nowrap; } td:first-child, th:first-child { text-align:left; }
   th { color:var(--muted); font-weight:400; }
@@ -154,11 +154,14 @@
     <button id="upCms" class="up"></button>
     <button id="upLep" class="up"></button>
     <button id="upSoft" class="up"></button>
+    <button id="upLidar" class="up"></button>
+    <button id="upRadar" class="up"></button>
     <h2 id="buildSite">Dieser Park</h2>
     <button id="upCable" class="up"></button>
     <button id="upBat" class="up"></button>
     <button id="upEly" class="up"></button>
     <button id="upShip" class="up"></button>
+    <button id="upPort" class="up"></button>
     <button id="upHeli" class="up"></button>
     <button id="upHeat" class="up"></button>
     <button id="upSpec" class="up"></button>
@@ -194,6 +197,8 @@
   <section data-panel="info" hidden>
     <h2>Einnahmen (letzte 10 Minuten)</h2>
     <canvas id="chart" aria-label="Verlauf der Einnahmen"></canvas>
+    <h2>Strompreis über den Tag (dieser Park)</h2>
+    <canvas id="priceChart" aria-label="Strompreis über 24 Spielstunden"></canvas>
     <h2>Parks</h2>
     <div class="info" id="parkTable"></div>
     <h2>Statistik</h2>
@@ -221,9 +226,11 @@ const BAT_MWH     = [0, 20, 60, 150, 400, 1000];        // Batteriespeicher je P
 const BAT_COST    = [6000, 20000, 60000, 180000, 500000];
 const BAT_EFF = 0.9, BAT_CHEAP = 0.8, BAT_DEAR = 1.2;  // laden unter 80 %, entladen über 120 % des Tagespreises
 const LEP_COST  = [10000, 50000, 200000];               // Erosionsschutz der Blattkanten: −20 % Verschleiß je Stufe
-const SOFT_COST = [15000, 70000, 250000];               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
+const SOFT_COST = [15000, 70000, 250000];
+const PORT_COST = [15000, 60000, 200000];               // Wartungshafen je Park: Schiffe 15 % schneller je Stufe (× Baukosten-Faktor)
+const LIDAR_COST = [35000], RADAR_COST = [25000];       // einmalige Upgrades (Stufe 0/1)               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
 const MGR = {
-  build: { name: '👷 Bauleiter', desc: 'Baut automatisch die günstigste Turbine (in allen Parks), behält aber eine Reserve von 50 %', cost: 50000 },
+  build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
   trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch, sobald der Preis über 3 €/kg liegt', cost: 30000 },
   jobs:  { name: '📋 Disponent', desc: 'Nimmt automatisch den leichtesten Lieferauftrag an', cost: 40000 },
   repair: { name: '🔧 Werkstattleiter', desc: 'Repariert Defekte sofort und wartet abgenutzte Turbinen im idealen Moment: bei Flaute, Vereisung oder billigem Strom, nie kurz vor einem Sturm. Ab 50 % Zustand sofort', cost: 60000 },
@@ -232,7 +239,7 @@ const MGR = {
 const MGR0 = () => Object.fromEntries(Object.keys(MGR).map(k => [k, 0]));
 // Erfundene Firmen. ev: Kurs-Schub, solange in einem deiner Parks dieses Ereignis läuft
 const STOCKS = {
-  nordwind: { name: '🌬 NordWind AG',       base: 120, vol: 0.005, div: 0.003,  ev: { krise: 1, flaute: -1 }, desc: 'Windkraft · steigt in der Energiekrise, fällt bei Flaute' },
+  nordwind: { name: '🌬 NordWind AG',       base: 120, vol: 0.005, div: 0.003,  ev: { krise: 1, flaute: -1, vogel: -0.5 }, desc: 'Windkraft · steigt in der Energiekrise, fällt bei Flaute und Vogelzug' },
   kabel:    { name: '🔌 Elbe Kabelwerke',   base: 60,  vol: 0.006, div: 0.0015,  ev: { kabel: 1.5 },           desc: 'Seekabel · steigt bei Kabelschäden' },
   sonne:    { name: '☀️ Sonnenfeld Solar',  base: 40,  vol: 0.008, div: 0,     ev: { solar: 1.5, sturm: -0.5 }, desc: 'Solar · steigt bei Solarspitzen, schwankt stark, keine Dividende' },
   gas:      { name: '🔥 Nordsee Gas',       base: 200, vol: 0.004, div: 0.0025, ev: { krise: 1.2, flaute: 1 }, desc: 'Gaskraftwerke · steigt bei Krise und Flaute' },
@@ -271,9 +278,10 @@ const EVENTS = {
   eis:    { label: '🧊 Vereisung', hint: 'Eis an den Rotorblättern – Turbinen ohne Blattheizung stehen still', dur: [50, 90] },
   solar:  { label: '☀️ Solarspitze', hint: 'Negativer Strompreis – nichts wird eingespeist, Speicher und H₂ nehmen den Strom', dur: [40, 80] },
   krise:  { label: '⚡ Energiekrise', hint: 'Strompreis verdoppelt – Speicher entladen sich jetzt besonders lohnend', dur: [60, 90] },
+  vogel:  { label: '🦅 Vogelzug', hint: 'Turbinen drosseln zum Schutz der Zugvögel – halbe Leistung (mit Vogelradar kaum Verlust)', dur: [40, 80] },
   kabel:  { label: '🔌 Kabelschaden', hint: 'Seekabel beschädigt – nur 30 % Netzkapazität, Speicher und H₂ fangen den Rest auf', dur: [60, 120] },
 };
-const KINDS = ['defekt', 'sturm', 'flaute', 'eis', 'solar', 'krise', 'kabel', 'foerder', 'nichts'];
+const KINDS = ['defekt', 'sturm', 'flaute', 'eis', 'solar', 'krise', 'kabel', 'foerder', 'vogel', 'nichts'];
 const SEASONS = [ // Jahreszeit je Standort; Südhalbkugel um ein halbes Jahr versetzt
   { name: 'Frühling', icon: '🌱', wind: 0, storm: 1, flaute: 1 },
   { name: 'Sommer', icon: '☀️', wind: -1.5, storm: 0.6, flaute: 1.6 },
@@ -330,8 +338,8 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 // ===== Spielstand =====
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
-  nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false });
-const fresh = (now = Date.now()) => ({ v: 8, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+  nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0 });
+const fresh = (now = Date.now()) => ({ v: 9, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0 } });
 function migrate(s) {
@@ -353,6 +361,7 @@ function migrate(s) {
     s = { ...s, v: 6, mgr: { build: 0, trade: 0, jobs: 0 }, lep: 0, soft: 0, tut: TUT.length, stats: { grants: 0, ...s.stats } };
   if (s?.v === 6) s = { ...s, v: 7, stocks: newStocks(), stockAt: s.last, stats: { stock: 0, ...s.stats } };
   if (s?.v === 7) s = { ...s, v: 8, mgr: { ...MGR0(), ...s.mgr } };
+  if (s?.v === 8) s = { ...s, v: 9, lidar: 0, radar: 0, sites: Object.fromEntries(Object.entries(s.sites || {}).map(([id, p]) => [id, { ...p, port: p?.port ?? 0 }])) };
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -360,12 +369,12 @@ const lvlOk = (x, arr) => Number.isInteger(x) && x >= 0 && x < arr.length;
 const lvlMax = (x, n) => Number.isInteger(x) && x >= 0 && x <= n;
 const turbOk = t => fin(t, ['cond', 'q', 'qt']) && ['down', 'a', 'ins'].every(k => typeof t[k] === 'boolean');
 const parkOk = p => fin(p, ['wind', 'windTarget', 'nextTargetAt', 'nextEventAt', 'soc'])
-  && lvlOk(p.cable, CABLE_MW) && lvlOk(p.bat, BAT_MWH) && lvlOk(p.ely, ELY_MW) && Number.isInteger(p.ships) && p.ships >= 1 && p.ships <= MAX_SHIPS
+  && lvlOk(p.cable, CABLE_MW) && lvlMax(p.port, PORT_COST.length) && lvlOk(p.bat, BAT_MWH) && lvlOk(p.ely, ELY_MW) && Number.isInteger(p.ships) && p.ships >= 1 && p.ships <= MAX_SHIPS
   && ['spec', 'stormHit', 'heat', 'heli'].every(k => typeof p[k] === 'boolean') && (p.nextKind === null || KINDS.includes(p.nextKind))
   && Array.isArray(p.turbines) && p.turbines.length >= 1 && p.turbines.every(turbOk)
   && (p.event === null || (!!p.event && Object.hasOwn(EVENTS, p.event.type) && Number.isFinite(p.event.until)));
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 8
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 9 && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
   && lvlMax(s.lep, LEP_COST.length) && lvlMax(s.soft, SOFT_COST.length) && lvlMax(s.tut, TUT.length)
@@ -403,6 +412,7 @@ console.assert(seasonOf('cux', 0) === SEASONS[0] && seasonOf('bass', 0) === SEAS
   console.assert(migrate({ ...fresh(), v: 5, mgr: undefined, tut: undefined }).tut === TUT.length && !valid({ ...fresh(), mgr: { build: 3, trade: 0, jobs: 0 } }) && !valid({ ...fresh(), lep: 9 }), 'Migration v6');
   console.assert(valid(migrate({ ...fresh(), v: 6, stocks: undefined, stockAt: undefined })) && !valid({ ...fresh(), stocks: { ...newStocks(), sonne: { p: -1, n: 0, cost: 0, h: [] } } }), 'Migration v7');
   console.assert(valid(migrate({ ...fresh(), v: 7, mgr: { build: 1, trade: 0, jobs: 2 } })) && migrate({ ...fresh(), v: 7, mgr: { build: 1, trade: 0, jobs: 2 } }).mgr.jobs === 2, 'Migration v8');
+  console.assert(migrate({ ...fresh(), v: 8, lidar: undefined, radar: undefined, sites: { cux: { ...fresh().sites.cux, port: undefined } } }).sites.cux.port === 0 && !valid({ ...fresh(), lidar: 2 }), 'Migration v9');
   console.assert(!valid({ ...fresh(), view: 'bass' }) && !valid({ ...fresh(), offers: [{ city: '<img>', need: 1, dur: 1, reward: 1 }] }), 'Validierung');
 }
 
@@ -419,8 +429,9 @@ const parkPF = (id, v) => powerFactor(v, rated() - (id === 'gujarat' && hasSpec(
   id === 'gujarat' && hasSpec(id) ? 2 : CUT_IN, id === 'taiwan' && hasSpec(id) ? 30.01 : CUT_OUT);
 const maintMul = id => SITES[id].maint * (id === 'patag' && hasSpec(id) ? 0.6 : 1);
 const wearMul = id => SITES[id].wear * (id === 'westkap' && hasSpec(id) ? 0.7 : 1) * (1 - 0.2 * S.lep);
-const cableMW = id => CABLE_MW[S.sites[id].cable] * (id === 'bass' && hasSpec(id) ? 1.5 : 1) * (S.sites[id].event?.type === 'kabel' ? 0.3 : 1);
-const jobTime = (id, t) => (6 + (100 - t.cond) * 0.12 + (t.down ? 15 : 0)) * Math.sqrt(SITES[id].maint) * (hasSpec('cux') ? 0.75 : 1);
+const cableCap = (id, lvl = S.sites[id].cable) => CABLE_MW[lvl] * (id === 'bass' && hasSpec(id) ? 1.5 : 1);
+const cableMW = id => cableCap(id) * (S.sites[id].event?.type === 'kabel' ? 0.3 : 1);
+const jobTime = (id, t) => (6 + (100 - t.cond) * 0.12 + (t.down ? 15 : 0)) * Math.sqrt(SITES[id].maint) * (hasSpec('cux') ? 0.75 : 1) * (1 - 0.15 * S.sites[id].port);
 const allTurbines = () => Object.values(S.sites).flatMap(p => p.turbines);
 const running = () => allTurbines().some(t => !t.down && !t.a);
 // Notfall: nichts läuft und nichts ist in Arbeit -> eine Reparatur darf ins Minus gehen (sonst Sackgasse)
@@ -445,7 +456,7 @@ function breakTurbine(id, i, why, quiet) {
 function pickKind(id, now) {
   const site = SITES[id], se = seasonOf(id, now);
   const w = [0.4 * (1 - 0.25 * S.cms), 0.3 * site.storm * se.storm, 0.3 * site.flaute * se.flaute,
-    se === SEASONS[3] && site.cold ? 0.25 : 0, se === SEASONS[1] ? 0.2 : 0, 0.07, 0.07, 0.05]; // Defekt, Sturm, Flaute, Eis, Solar, Krise, Kabel, Förderung
+    se === SEASONS[3] && site.cold ? 0.25 : 0, se === SEASONS[1] ? 0.2 : 0, 0.07, 0.07, 0.05, se === SEASONS[0] || se === SEASONS[2] ? 0.1 : 0]; // Defekt, Sturm, Flaute, Eis, Solar, Krise, Kabel, Förderung, Vogelzug (Frühling/Herbst)
   w.push(Math.max(0, 1 - w.reduce((a, b) => a + b))); // nichts
   let r = Math.random() * w.reduce((a, b) => a + b), k = 0;
   while (k < w.length - 1 && r >= w[k]) r -= w[k++];
@@ -497,7 +508,7 @@ function stepPark(id, p, dt, now, quiet) {
   updateWind(id, p, dt, now);
   const storm = p.event?.type === 'sturm', mw = mwEach();
   const pf = iced(p) ? 0 : parkPF(id, hubWind(p)) * (p.event?.type === 'eis' ? 0.95 : 1); // Blattheizung kostet etwas Leistung
-  const wake = 1 - wakeLoss(p.turbines.length, S.wake);
+  const wake = (1 - wakeLoss(p.turbines.length, S.wake)) * (1 + 0.03 * S.lidar) * (p.event?.type === 'vogel' ? (S.radar ? 0.95 : 0.5) : 1); // LiDAR, Vogelzug
   // Wartung: Vertrag stellt Aufträge ein, Schiffe arbeiten die Warteschlange ab (im Sturm bleiben sie im Hafen)
   let busy = 0;
   for (const t of p.turbines) {
@@ -621,6 +632,7 @@ const ACH = [
   { id: 'year', name: 'Vier Jahreszeiten',       desc: 'Ein ganzes Spieljahr (2 h) erleben', test: () => S.stats.time >= SEASON_S * 4 },
   { id: 'auto', name: 'Vollautomatisch',         desc: 'Alle Manager eingestellt',          test: () => Object.keys(MGR).every(k => S.mgr[k] > 0) },
   { id: 'fund', name: 'Gefördert',               desc: 'Ein Förderprogramm erhalten',      test: () => S.stats.grants >= 1 },
+  { id: 'bird', name: 'Naturfreund',             desc: 'Vogelradar installiert',           test: () => S.radar > 0 },
   { id: 'stock', name: 'Börsenhai',              desc: '100.000 € an der Börse verdient',  test: () => S.stats.stock >= 1e5 },
   { id: 'pres', name: 'Repowering',              desc: 'Einmal mit Bonus neu gestartet',   test: () => S.prestige > 0 },
 ];
@@ -680,6 +692,9 @@ $('upBat').addEventListener('click', act(() => buyLevel(P(), 'bat', BAT_COST, SI
 $('upEly').addEventListener('click', act(() => buyLevel(P(), 'ely', ELY_COST, SITES[S.view].build)));
 $('upShip').addEventListener('click', act(() => { if (P().ships < MAX_SHIPS && S.money >= shipCost()) { S.money -= shipCost(); P().ships++; ping(988); } }));
 $('upSpec').addEventListener('click', act(() => { const c = SITES[S.view].spec.cost; if (!P().spec && S.money >= c) { S.money -= c; P().spec = true; ping(1318); } }));
+$('upPort').addEventListener('click', act(() => buyLevel(P(), 'port', PORT_COST, SITES[S.view].build)));
+$('upLidar').addEventListener('click', act(() => buyLevel(S, 'lidar', LIDAR_COST)));
+$('upRadar').addEventListener('click', act(() => buyLevel(S, 'radar', RADAR_COST)));
 $('upTower').addEventListener('click', act(() => buyLevel(S, 'tower', TOWER_COST)));
 $('upWake').addEventListener('click', act(() => buyLevel(S, 'wake', WAKE_COST)));
 $('upCms').addEventListener('click', act(() => buyLevel(S, 'cms', CMS_COST)));
@@ -713,13 +728,12 @@ $('sea').addEventListener('click', e => {
   toast(`Turbine #${hit.i + 1}: ${t.down ? 'defekt' : t.a ? 'in Wartung' : `Zustand ${Math.floor(t.cond)} %`}`);
 });
 function runManagers(now, quiet) {
-  if (S.mgr.build === 1) { // günstigste nächste Turbine über alle Parks, Reserve 50 %
-    let best = null;
-    for (const [id, p] of Object.entries(S.sites)) {
-      const c = turbineCost(p.turbines.length, SITES[id].build);
-      if (!best || c < best.c) best = { id, p, c };
+  if (S.mgr.build === 1) { // bester geschätzter Nutzen je Euro, Reserve 50 %
+    const best = buildCandidates().reduce((a, c) => !a || c.gain / c.cost > a.gain / a.cost ? c : a, null);
+    if (best && S.money >= best.cost * 2) {
+      S.money -= best.cost; best.buy();
+      if (!quiet) logMsg(`👷 Bauleiter kauft ${best.name} für ${fmtMoney(best.cost)}`);
     }
-    if (best && S.money >= best.c * 2) { S.money -= best.c; best.p.turbines.push(newTurbine()); }
   }
   if (S.mgr.trade === 1 && S.h2Price >= 3 && S.h2 >= 1) sellH2(quiet);
   if (S.mgr.jobs === 1 && !S.job && S.offers.length) {
@@ -753,6 +767,32 @@ function runManagers(now, quiet) {
       if (!quiet) logMsg(`💹 Makler kauft ${nf0.format(n)} × ${d.name} zu ${nf1.format(x.p)} € (${push > 0 ? 'Ereignis-Schub' : 'Schnäppchen'})`);
     }
   }
+}
+// Kaufoptionen des Bauleiters mit grob geschätztem Mehrertrag in €/s (Auslastung ~35 %)
+function buildCandidates() {
+  const mw = mwEach(), out = [];
+  const lvl = (name, obj, key, costs, gain, mul = 1) => { if (obj[key] < costs.length && gain > 0) out.push({ name, cost: Math.round(costs[obj[key]] * mul), gain, buy: () => obj[key]++ }); };
+  let E = 0, wakeGain = 0;
+  for (const [id, p] of Object.entries(S.sites)) {
+    const site = SITES[id], n = p.turbines.length, v = 0.35 * EUR_PER_MWS * site.price * bonus(), cap = cableCap(id), b = site.build;
+    E += n * mw * v;
+    wakeGain += n * mw * v * (wakeLoss(n, S.wake) - wakeLoss(n, S.wake + 1));
+    // Kabel bremst (oder gleich): ganzer Park hängt daran -> hoher Nutzen; Turbinen dort erst danach
+    if (n * mw > cap * 0.9) lvl(`🔌 Seekabel ${site.name}`, p, 'cable', CABLE_COST, n * mw * v, b);
+    if ((n + 1) * mw <= cap) out.push({ name: `Turbine ${site.name}`, cost: turbineCost(n, b), gain: mw * v * (1 - wakeLoss(n + 1, S.wake)), buy: () => p.turbines.push(newTurbine()) });
+    if (p.ships < MAX_SHIPS && n / p.ships > 12) out.push({ name: `🚢 Schiff ${site.name}`, cost: Math.round(SHIP_BASE * SHIP_GROWTH ** (p.ships - 1) * b), gain: n * mw * v * 0.03, buy: () => p.ships++ });
+    if (n >= 10) lvl(`⚓ Hafen ${site.name}`, p, 'port', PORT_COST, n * mw * v * 0.02, b);
+  }
+  lvl('Generatoren', S, 'gen', GEN_COST, E * (GEN_MW[S.gen + 1] / GEN_MW[S.gen] - 1));
+  lvl('Rotoren', S, 'rotor', ROTOR_COST, E * 0.08);
+  lvl('Türme', S, 'tower', TOWER_COST, E * 0.06);
+  lvl('Wake-Steering', S, 'wake', WAKE_COST, wakeGain);
+  lvl('Zustandsüberwachung', S, 'cms', CMS_COST, E * 0.02);
+  lvl('Erosionsschutz', S, 'lep', LEP_COST, E * 0.03);
+  lvl('Handelssoftware', S, 'soft', SOFT_COST, E * 0.04);
+  lvl('LiDAR', S, 'lidar', LIDAR_COST, E * 0.03);
+  lvl('Vogelradar', S, 'radar', RADAR_COST, E * 0.02);
+  return out;
 }
 // Guter Zeitpunkt für Wartung? Liefert den Grund, 'defekt' (nur Defekte reparieren) oder null (gar nicht)
 function repairMoment(id, p, now) {
@@ -975,6 +1015,9 @@ function renderBuild() {
   lvlButton($('upWake'), '🌀 Wake-Steering', S.wake, WAKE_COST, `Parkeffekt nur noch ${pct(1 - 0.2 * (S.wake + 1))} statt ${pct(1 - 0.2 * S.wake)} – große Parks verlieren weniger`);
   lvlButton($('upCms'), '📈 Zustandsüberwachung', S.cms, CMS_COST, `${(S.cms + 1) * 25} % weniger zufällige Defekte`);
   lvlButton($('upLep'), '🛡 Erosionsschutz', S.lep, LEP_COST, `Blattkanten-Beschichtung: ${(S.lep + 1) * 20} % weniger Verschleiß`);
+  lvlButton($('upLidar'), '🔭 LiDAR-Windmessung', S.lidar, LIDAR_COST, 'Turbinen richten sich vorausschauend aus: +3 % Leistung, Wettervorhersage doppelt so früh');
+  lvlButton($('upRadar'), '🦅 Vogelradar', S.radar, RADAR_COST, 'Beim Vogelzug (Frühling/Herbst) drosseln nur Turbinen nahe am Schwarm: −5 % statt −50 %');
+  lvlButton($('upPort'), '⚓ Wartungshafen', p.port, PORT_COST, `Näher am Park: Schiffe arbeiten ${(p.port + 1) * 15} % schneller`, b);
   lvlButton($('upSoft'), '💻 Handelssoftware', S.soft, SOFT_COST, `+${(S.soft + 1) * 4} % Stromerlös, Speicher handeln geschickter`);
   setHtml($('mgrs'), Object.entries(MGR).map(([k, m]) => `<button class="up" data-mgr="${k}"${!S.mgr[k] && S.money < m.cost ? ' disabled' : ''}>${S.mgr[k]
     ? upHtml(`${m.name}: ${S.mgr[k] === 1 ? 'AN' : 'PAUSIERT'}`, `${m.desc} · Tippen zum ${S.mgr[k] === 1 ? 'Pausieren' : 'Fortsetzen'}`)
@@ -1043,7 +1086,7 @@ function renderHud() {
   $('gridinfo').textContent = `🔌 ${nf1.format(f.exp)}/${fmtNum(cableMW(id))} MW${f.excess > 0.05 ? ' ⚠ abgeregelt' : ''}`
     + (BAT_MWH[p.bat] ? ` · 🔋 ${pct(p.soc / BAT_MWH[p.bat])}` : '') + (f.toH2 > 0.05 ? ' · ⚗️' : '');
   const ev = $('event');
-  const soon = !p.event && ['sturm', 'flaute', 'eis'].includes(p.nextKind) && p.nextEventAt - now < 90000;
+  const soon = !p.event && ['sturm', 'flaute', 'eis', 'vogel'].includes(p.nextKind) && p.nextEventAt - now < (S.lidar ? 180000 : 90000); // LiDAR sieht weiter
   ev.hidden = !p.event && !soon;
   if (p.event) {
     const e = EVENTS[p.event.type];
@@ -1116,16 +1159,21 @@ function renderInfo() {
   drawChart();
 }
 function drawChart() {
-  const el = $('chart'), r = el.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = el.getContext('2d');
+  drawSeries($('chart'), HIST, 60, `max ${nf1.format(Math.max(1, ...HIST))} €/s`);
+  const id = S.view, h = localHour(id, Date.now()), price = Array.from({ length: 25 }, (_, i) => dayPrice(i) * SITES[id].price * 100);
+  drawSeries($('priceChart'), price, 25, `0–24 Uhr · max ${Math.round(Math.max(...price))} % · ● jetzt ${fmtHour(h)}`, h);
+}
+// Linie rechtsbündig über n Punkte; mark = Index für den Punkt „jetzt“
+function drawSeries(el, data, n, label, mark) {
+  const r = el.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = el.getContext('2d');
   if (el.width !== Math.round(r.width * dpr)) { el.width = Math.round(r.width * dpr); el.height = Math.round(r.height * dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, r.width, r.height);
-  const max = Math.max(1, ...HIST), n = 60, pad = 18;
-  g.fillStyle = '#8fb3c9'; g.font = '11px system-ui';
-  g.fillText(`max ${nf1.format(max)} €/s`, 6, 12);
-  if (HIST.length < 2) { g.fillText('Verlauf wird gesammelt …', 6, r.height / 2); return; }
-  g.beginPath();
-  HIST.forEach((v, i) => { const x = r.width - (HIST.length - 1 - i) / (n - 1) * r.width, y = r.height - 4 - v / max * (r.height - pad); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  const max = Math.max(1, ...data), pad = 18, X = i => r.width - (data.length - 1 - i) / (n - 1) * (r.width - 8) - 4, Y = v => r.height - 4 - v / max * (r.height - pad);
+  g.fillStyle = '#8fb3c9'; g.font = '11px system-ui'; g.fillText(label, 6, 12);
+  if (data.length < 2) { g.fillText('Verlauf wird gesammelt …', 6, r.height / 2); return; }
+  g.beginPath(); data.forEach((v, i) => i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)));
   g.strokeStyle = '#ffcc33'; g.lineWidth = 2; g.stroke();
+  if (mark !== undefined) { const i = Math.floor(mark), v = data[i] + (data[i + 1] - data[i]) * (mark - i); g.fillStyle = '#fff'; g.beginPath(); g.arc(X(mark), Y(v), 4, 0, 7); g.fill(); }
 }
 
 // ===== Grafik =====
