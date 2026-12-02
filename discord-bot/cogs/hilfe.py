@@ -6,22 +6,26 @@ from discord.ext import commands
 from core import BLUE, MAX_BET, emb
 
 
+def commands_of(cog: commands.Cog) -> list[app_commands.Command]:
+    return [c for c in cog.walk_app_commands() if isinstance(c, app_commands.Command)]  # inkl. Unterbefehle (/kredit …)
+
+
 def mention(bot: commands.Bot, cmd: app_commands.Command) -> str:
     """Anklickbarer Befehl (</name:id>), falls die ID vom Sync bekannt ist."""
-    cid = getattr(bot, "command_ids", {}).get(cmd.name)
-    return f"</{cmd.name}:{cid}>" if cid else f"`/{cmd.name}`"
+    cid = getattr(bot, "command_ids", {}).get((cmd.root_parent or cmd).name)
+    return f"</{cmd.qualified_name}:{cid}>" if cid else f"`/{cmd.qualified_name}`"
 
 
 def page(bot: commands.Bot, category: str | None) -> discord.Embed:
-    cogs = {n: c for n, c in bot.cogs.items() if c.get_app_commands() and n != Hilfe.__cog_name__}
+    cogs = {n: c for n, c in bot.cogs.items() if commands_of(c) and n != Hilfe.__cog_name__}
     if category not in cogs:
         e = emb("📖 Hilfe", "Wähle unten eine Kategorie.\nNeu hier? Starte mit **/daily** und **/arbeiten**.", BLUE)
         for name, cog in cogs.items():
-            e.add_field(name=name, value=f"{cog.description}\n*{len(cog.get_app_commands())} Befehle*")
+            e.add_field(name=name, value=f"{cog.description}\n*{len(commands_of(cog))} Befehle*")
         e.set_footer(text=f"Max. Einsatz pro Spiel: {MAX_BET:,} Münzen · nur virtuelle Münzen".replace(",", "."))
         return e
     lines = []
-    for cmd in cogs[category].get_app_commands():
+    for cmd in commands_of(cogs[category]):
         params = " ".join(f"`{p.name}`" if p.required else f"`[{p.name}]`" for p in cmd.parameters)
         lines.append(f"{mention(bot, cmd)} {params}\n╰ {cmd.description}")
     return emb(f"📖 {category}", "\n".join(lines), BLUE).set_footer(text="[ ] = optional")
@@ -33,7 +37,7 @@ class HelpView(discord.ui.View):
         self.bot = bot
         self.pick.options = [discord.SelectOption(label="Übersicht", emoji="📖", value="")] + [
             discord.SelectOption(label=name, value=name, description=cog.description[:100])
-            for name, cog in bot.cogs.items() if cog.get_app_commands() and name != Hilfe.__cog_name__]
+            for name, cog in bot.cogs.items() if commands_of(cog) and name != Hilfe.__cog_name__]
 
     @discord.ui.select(placeholder="Kategorie wählen …")
     async def pick(self, i: discord.Interaction, select: discord.ui.Select):

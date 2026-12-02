@@ -2,6 +2,7 @@
 import os
 import random
 import sqlite3
+import time
 from pathlib import Path
 
 import discord
@@ -38,7 +39,16 @@ CREATE TABLE IF NOT EXISTS shop_roles (
     price    INTEGER NOT NULL,
     PRIMARY KEY (guild_id, role_id)
 );
+CREATE TABLE IF NOT EXISTS loans (
+    guild_id  INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    debt      INTEGER NOT NULL,
+    due       INTEGER NOT NULL,
+    penalized INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+);
 """)
+LOAN_PENALTY = 1.5  # Säumniszuschlag, einmalig bei Fälligkeit
 
 _DEBIT = "UPDATE users SET balance = balance - ? WHERE guild_id = ? AND user_id = ? AND balance >= ?"
 _CREDIT = "UPDATE users SET balance = balance + ? WHERE guild_id = ? AND user_id = ?"
@@ -47,7 +57,28 @@ _CREDIT = "UPDATE users SET balance = balance + ? WHERE guild_id = ? AND user_id
 def user(g: int, u: int) -> sqlite3.Row:
     with con:
         con.execute("INSERT OR IGNORE INTO users (guild_id, user_id) VALUES (?, ?)", (g, u))
+    collect(g, u)  # jede Kontoabfrage läuft am Kredithai vorbei
     return con.execute("SELECT * FROM users WHERE guild_id = ? AND user_id = ?", (g, u)).fetchone()
+
+
+def collect(g: int, u: int) -> None:
+    """Kredithai: überfälliger Kredit bekommt einmalig Strafzins, dann wird jedes Guthaben gepfändet."""
+    loan = con.execute("SELECT * FROM loans WHERE guild_id = ? AND user_id = ?", (g, u)).fetchone()
+    if not loan or time.time() < loan["due"]:
+        return
+    debt = loan["debt"] if loan["penalized"] else int(loan["debt"] * LOAN_PENALTY)
+    with con:
+        seized = min(debt, con.execute("SELECT balance FROM users WHERE guild_id = ? AND user_id = ?", (g, u)).fetchone()[0])
+        con.execute("UPDATE users SET balance = balance - ? WHERE guild_id = ? AND user_id = ?", (seized, g, u))
+        if seized == debt:
+            con.execute("DELETE FROM loans WHERE guild_id = ? AND user_id = ?", (g, u))
+        else:
+            con.execute("UPDATE loans SET debt = ?, penalized = 1 WHERE guild_id = ? AND user_id = ?", (debt - seized, g, u))
+
+
+def loan(g: int, u: int) -> sqlite3.Row | None:
+    user(g, u)
+    return con.execute("SELECT * FROM loans WHERE guild_id = ? AND user_id = ?", (g, u)).fetchone()
 
 
 def credit(g: int, u: int, amount: int) -> None:
@@ -107,7 +138,9 @@ async def take_bet(i: discord.Interaction, bet: int) -> bool:
         await ephemeral(i, f"❌ Einsatz muss zwischen 1 und {coins(MAX_BET)} liegen.")
         return False
     if not debit(i.guild_id, i.user.id, bet):
-        await ephemeral(i, f"❌ Nicht genug Münzen. Kontostand: {coins(user(i.guild_id, i.user.id)['balance'])}")
+        debt = loan(i.guild_id, i.user.id)
+        await ephemeral(i, f"❌ Nicht genug Münzen. Kontostand: {coins(user(i.guild_id, i.user.id)['balance'])}"
+                        + (f"\n🦈 Offene Schulden beim Kredithai: {coins(debt['debt'])}" if debt else ""))
         return False
     return True
 

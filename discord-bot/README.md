@@ -23,6 +23,14 @@ Slash-Command-Bot mit virtueller Währung, Shop und Casino-Spielen. Daten liegen
 | `/shop`, `/kaufen artikel` | Titel (fest im Code) und Rollen kaufen |
 | `/shop-rolle rolle preis` | Admin: Rolle in den Shop stellen (Preis 0 = entfernen) |
 
+| Kredithai | |
+|---|---|
+| `/kredit aufnehmen betrag` | 100–5.000 leihen per Vertrag-Button; 30 % Zinsen, 3 Tage Frist |
+| `/kredit tilgen [betrag]` | Zurückzahlen (ohne Betrag: alles) |
+| `/kredit status` | Schulden und Frist |
+
+Bei Verzug: einmalig +50 % Strafzins, danach wird jedes Guthaben automatisch gepfändet, bis die Schuld bezahlt ist. Mit offenem Kredit ist `/geben` gesperrt.
+
 | Casino | Quote |
 |---|---|
 | `/roulette einsatz wette` | Europäisch: Rot/Schwarz/Gerade/Ungerade/1-18/19-36 1:1, Dutzende 2:1, Zahl 35:1 |

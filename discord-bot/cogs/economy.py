@@ -69,12 +69,16 @@ class Economy(commands.Cog, name="💰 Wirtschaft"):
         e.add_field(name="🏆 Rang", value=f"**#{rank}**")
         e.add_field(name="🔥 Streak", value=f"**{row['streak']}** Tag(e)")
         e.add_field(name="🏷️ Titel", value=f"*{row['title']}*" if row["title"] else "—")
+        if debt := core.loan(i.guild_id, member.id):
+            e.add_field(name="🦈 Schulden", value=coins(debt["debt"]) + (" · **überfällig**" if debt["penalized"] else ""))
         await i.response.send_message(embed=e)
 
     @app_commands.command(description="Münzen an jemanden schicken")
     async def geben(self, i: discord.Interaction, user: discord.Member, betrag: app_commands.Range[int, 1]):
         if betrag < 1 or user.bot or user.id == i.user.id:
             return await ephemeral(i, "❌ Ungültiger Empfänger oder Betrag.")
+        if core.loan(i.guild_id, i.user.id):  # verhindert, geliehenes Geld vor der Pfändung an Zweitkonten zu schieben
+            return await ephemeral(i, "🦈 Mit offenem Kredit kannst du nichts verschenken – erst `/kredit tilgen`.")
         if not core.transfer(i.guild_id, i.user.id, user.id, betrag):
             return await ephemeral(i, "❌ Nicht genug Münzen.")
         await i.response.send_message(embed=emb("💸 Überweisung", f"{i.user.mention} ➜ {user.mention}\n{coins(betrag)}",

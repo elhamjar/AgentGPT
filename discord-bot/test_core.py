@@ -39,4 +39,13 @@ core.credit(1, 1, 100)
 assert not core.debit(1, 1, 101) and core.debit(1, 1, 40)
 assert core.transfer(1, 1, 2, 60) and not core.transfer(1, 1, 2, 1)
 assert core.user(1, 1)["balance"] == 0 and core.user(1, 2)["balance"] == 60
+# Kredithai: überfälliger Kredit -> +50 % Strafzins einmalig, dann Pfändung bis alles bezahlt ist
+core.credit(1, 3, 100)
+core.con.execute("INSERT INTO loans (guild_id, user_id, debt, due) VALUES (1, 3, 1000, 0)")
+assert core.user(1, 3)["balance"] == 0 and core.loan(1, 3)["debt"] == 1400  # 1500 - 100 gepfändet
+core.credit(1, 3, 2000)
+assert core.user(1, 3)["balance"] == 600 and core.loan(1, 3) is None
+core.con.execute("INSERT INTO loans (guild_id, user_id, debt, due) VALUES (1, 4, 1000, 9999999999)")
+core.credit(1, 4, 500)
+assert core.user(1, 4)["balance"] == 500 and core.loan(1, 4)["debt"] == 1000  # vor Fälligkeit: keine Pfändung
 print(f"ok (Slots-RTP {rtp:.1%})")
