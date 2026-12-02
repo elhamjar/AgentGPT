@@ -223,10 +223,13 @@ const BAT_EFF = 0.9, BAT_CHEAP = 0.8, BAT_DEAR = 1.2;  // laden unter 80 %, entl
 const LEP_COST  = [10000, 50000, 200000];               // Erosionsschutz der Blattkanten: −20 % Verschleiß je Stufe
 const SOFT_COST = [15000, 70000, 250000];               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
 const MGR = {
-  build: { name: '👷 Bauleiter', desc: 'Baut automatisch die günstigste Turbine (in allen Parks), behält aber eine Reserve von 50 %', cost: 50000 },
+  build: { name: '👷 Bauleiter', desc: 'Baut automatisch die günstigste Turbine (in allen Parks), behält aber eine Reserve von 50 %', cost: 50000 },
   trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch, sobald der Preis über 3 €/kg liegt', cost: 30000 },
   jobs:  { name: '📋 Disponent', desc: 'Nimmt automatisch den leichtesten Lieferauftrag an', cost: 40000 },
+  repair: { name: '🔧 Werkstattleiter', desc: 'Repariert Defekte sofort und wartet abgenutzte Turbinen im idealen Moment: bei Flaute, Vereisung oder billigem Strom, nie kurz vor einem Sturm. Ab 50 % Zustand sofort', cost: 60000 },
+  stock: { name: '💹 Börsenmakler', desc: 'Kauft Aktien, die ein laufendes Ereignis antreibt, und Schnäppchen unter 85 % des Grundwerts (max. 20 % deines Kapitals je Kauf), verkauft, wenn der Schub vorbei ist', cost: 75000 },
 };
+const MGR0 = () => Object.fromEntries(Object.keys(MGR).map(k => [k, 0]));
 // Erfundene Firmen. ev: Kurs-Schub, solange in einem deiner Parks dieses Ereignis läuft
 const STOCKS = {
   nordwind: { name: '🌬 NordWind AG',       base: 120, vol: 0.005, div: 0.003,  ev: { krise: 1, flaute: -1 }, desc: 'Windkraft · steigt in der Energiekrise, fällt bei Flaute' },
@@ -328,7 +331,7 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false });
-const fresh = (now = Date.now()) => ({ v: 7, stocks: newStocks(), stockAt: now, mgr: { build: 0, trade: 0, jobs: 0 }, lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 8, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0 } });
 function migrate(s) {
@@ -349,6 +352,7 @@ function migrate(s) {
   if (s?.v === 5) // bestehende Spieler bekommen keine Einführung mehr
     s = { ...s, v: 6, mgr: { build: 0, trade: 0, jobs: 0 }, lep: 0, soft: 0, tut: TUT.length, stats: { grants: 0, ...s.stats } };
   if (s?.v === 6) s = { ...s, v: 7, stocks: newStocks(), stockAt: s.last, stats: { stock: 0, ...s.stats } };
+  if (s?.v === 7) s = { ...s, v: 8, mgr: { ...MGR0(), ...s.mgr } };
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -361,7 +365,7 @@ const parkOk = p => fin(p, ['wind', 'windTarget', 'nextTargetAt', 'nextEventAt',
   && Array.isArray(p.turbines) && p.turbines.length >= 1 && p.turbines.every(turbOk)
   && (p.event === null || (!!p.event && Object.hasOwn(EVENTS, p.event.type) && Number.isFinite(p.event.until)));
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 7
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 8
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
   && lvlMax(s.lep, LEP_COST.length) && lvlMax(s.soft, SOFT_COST.length) && lvlMax(s.tut, TUT.length)
@@ -398,6 +402,7 @@ console.assert(seasonOf('cux', 0) === SEASONS[0] && seasonOf('bass', 0) === SEAS
   console.assert(valid(migrate(v1)) && migrate({ ...v1 }).sites.cux.turbines.length === 3 && !valid({ v: 4 }) && !valid(null), 'Migration v1');
   console.assert(migrate({ ...fresh(), v: 5, mgr: undefined, tut: undefined }).tut === TUT.length && !valid({ ...fresh(), mgr: { build: 3, trade: 0, jobs: 0 } }) && !valid({ ...fresh(), lep: 9 }), 'Migration v6');
   console.assert(valid(migrate({ ...fresh(), v: 6, stocks: undefined, stockAt: undefined })) && !valid({ ...fresh(), stocks: { ...newStocks(), sonne: { p: -1, n: 0, cost: 0, h: [] } } }), 'Migration v7');
+  console.assert(valid(migrate({ ...fresh(), v: 7, mgr: { build: 1, trade: 0, jobs: 2 } })) && migrate({ ...fresh(), v: 7, mgr: { build: 1, trade: 0, jobs: 2 } }).mgr.jobs === 2, 'Migration v8');
   console.assert(!valid({ ...fresh(), view: 'bass' }) && !valid({ ...fresh(), offers: [{ city: '<img>', need: 1, dur: 1, reward: 1 }] }), 'Validierung');
 }
 
@@ -559,10 +564,11 @@ function step(dt, now, quiet) {
     S.job = null;
   }
 }
+// Summe der Ereignis-Einflüsse auf eine Aktie (>0 treibt hoch, <0 drückt)
+const stockPush = k => Object.values(S.sites).reduce((a, p) => a + (STOCKS[k].ev[p.event?.type] || 0), 0);
 function stepStocks(dt, now) {
-  const active = Object.values(S.sites).map(p => p.event?.type).filter(Boolean);
   for (const [k, d] of Object.entries(STOCKS)) {
-    const x = S.stocks[k], push = active.reduce((a, e) => a + (d.ev[e] || 0), 0) * STOCK_PUSH;
+    const x = S.stocks[k], push = stockPush(k) * STOCK_PUSH;
     const z = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()); // normalverteilter Zufall
     x.p = Math.min(d.base * 20, Math.max(d.base * 0.05, x.p * Math.exp((STOCK_REV * Math.log(d.base / x.p) + push) * dt + d.vol * Math.sqrt(dt) * z)));
     const dv = x.n * x.p * d.div * dt / (HOUR_S * 24); // Dividende: Rendite pro Spieltag, laufend ausgezahlt
@@ -571,10 +577,10 @@ function stepStocks(dt, now) {
   // Verlauf alle 15 s; auch nach verstellter Uhr weiter
   if (now >= S.stockAt || S.stockAt > now + 15000) { for (const x of Object.values(S.stocks)) { x.h.push(x.p); if (x.h.length > 40) x.h.shift(); } S.stockAt = now + 15000; }
 }
-function trade(k, n) { // n > 0 kaufen, n < 0 verkaufen; 1 % Gebühr
+function trade(k, n, quiet) { // n > 0 kaufen, n < 0 verkaufen; 1 % Gebühr
   const x = S.stocks[k];
-  if (n > 0) { const c = n * x.p * (1 + STOCK_FEE); if (S.money < c) return; S.money -= c; x.n += n; x.cost += c; ping(880); }
-  else if (x.n > 0) { n = Math.min(-n, x.n); const g = n * x.p * (1 - STOCK_FEE), c = x.cost * n / x.n; S.money += g; S.stats.stock += g - c; x.cost -= c; x.n -= n; ping(660); }
+  if (n > 0) { const c = n * x.p * (1 + STOCK_FEE); if (S.money < c) return; S.money -= c; x.n += n; x.cost += c; if (!quiet) ping(880); }
+  else if (x.n > 0) { n = Math.min(-n, x.n); const g = n * x.p * (1 - STOCK_FEE), c = x.cost * n / x.n; S.money += g; S.stats.stock += g - c; x.cost -= c; x.n -= n; if (!quiet) ping(660); }
 }
 const maxBuy = k => Math.max(0, Math.floor(S.money / (S.stocks[k].p * (1 + STOCK_FEE))));
 const countDown = () => allTurbines().filter(t => t.down).length;
@@ -613,7 +619,7 @@ const ACH = [
   { id: 'heat', name: 'Winterfest',              desc: 'Eine Rotorblattheizung bauen',     test: () => Object.values(S.sites).some(p => p.heat) },
   { id: 'loan', name: 'Solide finanziert',       desc: 'Einen Kredit vollständig zurückzahlen', test: () => S.stats.loans >= 1 },
   { id: 'year', name: 'Vier Jahreszeiten',       desc: 'Ein ganzes Spieljahr (2 h) erleben', test: () => S.stats.time >= SEASON_S * 4 },
-  { id: 'auto', name: 'Vollautomatisch',         desc: 'Alle drei Manager eingestellt',    test: () => Object.keys(MGR).every(k => S.mgr[k] > 0) },
+  { id: 'auto', name: 'Vollautomatisch',         desc: 'Alle Manager eingestellt',          test: () => Object.keys(MGR).every(k => S.mgr[k] > 0) },
   { id: 'fund', name: 'Gefördert',               desc: 'Ein Förderprogramm erhalten',      test: () => S.stats.grants >= 1 },
   { id: 'stock', name: 'Börsenhai',              desc: '100.000 € an der Börse verdient',  test: () => S.stats.stock >= 1e5 },
   { id: 'pres', name: 'Repowering',              desc: 'Einmal mit Bonus neu gestartet',   test: () => S.prestige > 0 },
@@ -721,6 +727,42 @@ function runManagers(now, quiet) {
     acceptOffer(i, now);
     if (!quiet) logMsg(`📋 Disponent hat Auftrag ${S.job.city} angenommen`);
   }
+  if (S.mgr.repair === 1) for (const [id, p] of Object.entries(S.sites)) {
+    const why = repairMoment(id, p, now);
+    if (!why) continue;
+    let queued = p.turbines.filter(t => t.q > 0 && !t.a).length; // nicht mehr vorbestellen als Schiffe frei werden
+    const order = p.turbines.map((t, i) => i).sort((a, b) => (p.turbines[b].down - p.turbines[a].down) || (p.turbines[a].cond - p.turbines[b].cond));
+    for (const i of order) {
+      const t = p.turbines[i];
+      if (queued >= p.ships) break;
+      if (t.q > 0 || !(t.down || t.cond < 50 || (t.cond < 75 && why !== 'defekt'))) continue;
+      if (!queueJob(id, t, 1, false)) break;
+      queued++;
+      if (!quiet) logMsg(`🔧 Werkstattleiter: ${SITES[id].name} #${i + 1} ${t.down ? 'repariert' : 'gewartet'} (${t.down ? 'Defekt' : t.cond < 50 ? 'stark abgenutzt' : why})`);
+    }
+  }
+  if (S.mgr.stock === 1) for (const [k, d] of Object.entries(STOCKS)) {
+    const x = S.stocks[k], push = stockPush(k);
+    if (x.n > 0 && (push < 0 || (push === 0 && (x.p >= d.base || x.p * (1 - STOCK_FEE) > x.cost / x.n * 1.03)))) {
+      const n = x.n; trade(k, -n, true);
+      if (!quiet) logMsg(`💹 Makler verkauft ${nf0.format(n)} × ${d.name} zu ${nf1.format(x.p)} €`);
+    } else if (x.n === 0 && S.money > 0 && (push > 0 || (push === 0 && x.p < d.base * 0.85))) { // disjunkt zur Verkaufsregel, sonst Kauf/Verkauf-Schleife
+      const n = Math.floor(S.money * 0.2 / (x.p * (1 + STOCK_FEE)));
+      if (n < 1) continue;
+      trade(k, n, true);
+      if (!quiet) logMsg(`💹 Makler kauft ${nf0.format(n)} × ${d.name} zu ${nf1.format(x.p)} € (${push > 0 ? 'Ereignis-Schub' : 'Schnäppchen'})`);
+    }
+  }
+}
+// Guter Zeitpunkt für Wartung? Liefert den Grund, 'defekt' (nur Defekte reparieren) oder null (gar nicht)
+function repairMoment(id, p, now) {
+  const storm = p.event?.type === 'sturm', stormSoon = p.nextKind === 'sturm' && p.nextEventAt - now < 90000;
+  if ((storm || stormSoon) && !p.heli) return null; // Schiffe fahren im Sturm nicht, Geld läge brach
+  if (p.wind < CUT_IN || p.event?.type === 'flaute') return 'Flaute';
+  if (iced(p)) return 'Vereisung';
+  if (p.event?.type === 'solar') return 'negativer Strompreis';
+  if (p.event?.type !== 'krise' && dayPrice(localHour(id, now)) < 0.8) return 'billiger Strom';
+  return 'defekt';
 }
 $('loanTake').addEventListener('click', act(() => { const a = Math.round(loanLimit() / 4); if (S.debt + a <= loanLimit()) { S.debt += a; S.money += a; } }));
 $('loanPay').addEventListener('click', act(() => {
