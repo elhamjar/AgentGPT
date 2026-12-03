@@ -275,7 +275,7 @@
   <div class="stats">
     <div class="stat"><small>Fabrik-Kapital</small><b id="fMoney">–</b></div>
     <div class="stat"><small>Einnahmen</small><b id="fIncome">–</b></div>
-    <div class="stat"><small>Lager</small><b id="fStock">–</b></div>
+    <div class="stat"><small id="fStockLbl">Lager</small><b id="fStock">–</b></div>
   </div>
   <canvas id="fabCv" aria-label="Fabrikhalle von oben"></canvas>
   <main>
@@ -513,8 +513,9 @@ function stepFab(dt, now, quiet) { // in Unterschritte teilen, damit das Lager z
 function fabTick(dt, now, quiet) {
   const f = S.fab;
   const want = Math.max(0, Math.min(fRate('asm') * dt, fCap() - f.stock)); // was die Montage in diesem Schritt verbauen kann
-  for (const k of ['blade', 'tower', 'nacelle']) { // Material wird beim Fertigen bezahlt; voller Puffer -> Linie wartet
-    const n = Math.min(fRate(k) * dt, Math.max(0, fBuf(k) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / fMat(k));
+  const lo = Math.min(...['blade', 'tower', 'nacelle'].map(j => f.parts[j] / FLINES[j].per)); // knappstes Teil in Turbinen-Sätzen
+  for (const k of ['blade', 'tower', 'nacelle']) { // Material wird beim Fertigen bezahlt; voller Puffer -> Linie wartet; max. 1 Satz Vorsprung, sonst kauft eine Linie das Geld weg
+    const n = Math.min(fRate(k) * dt, Math.max(0, Math.min(fBuf(k), (lo + 1) * FLINES[k].per) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / fMat(k));
     f.money -= n * fMat(k); f.parts[k] += n;
   }
   const a = Math.max(0, Math.min(fRate('asm') * dt, f.parts.blade / 3, f.parts.tower, f.parts.nacelle, fCap() - f.stock));
@@ -536,6 +537,11 @@ function fabTick(dt, now, quiet) {
     f.nextEvAt = now + rand(90, 200) * 1000;
   }
   if (f.werk === 1 && fEv('stoer', now)) fRepair(true);
+  const broke = f.stock >= 1 && f.money < fMat('nacelle');
+  if (f.sales !== 1 && (f.stock >= fCap() - 1e-6 || broke)) { // Lager voll oder kein Geld für Material, ohne Vertrieb: Zwischenhändler kauft mit 15 % Abschlag, damit das Geld nicht im Lager feststeckt
+    const n = broke ? 1 : Math.max(1, Math.floor(f.stock / 2)), g = n * fPrice(now) * 0.85;
+    f.stock -= n; fSold(n); fEarn(g); fNote(`🚚 ${broke ? 'Kasse leer' : 'Lager voll'}: ${n} Turbine(n) an Zwischenhändler (−15 %) für ${fmtMoney(g)}`);
+  }
   if (f.sales === 1) { fDeliver(quiet); if (demand(now) >= 1.05 || fEv('vip', now) || f.stock >= fCap() * 0.9) fSell(true); }
   if (f.pm === 1) { const k = fBottleneck(), c = fUpCost(k);
     if (f.money >= c * 2) { f.money -= c; f.lines[k]++; fNote(`👷 Bolte: ${FLINES[k].short}-Linie auf Stufe ${f.lines[k]}`); } }
@@ -1802,6 +1808,7 @@ function renderFab() {
   const net = fSvc() + FAB_BASE + fTurbRate() * (price - Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k].per, 0)) - fWages();
   $('fIncome').textContent = `${net < 0 ? '−' : ''}${fmtMoney(Math.abs(net))}/s`;
   $('fStock').textContent = `${nf0.format(Math.floor(f.stock))}/${fCap()}`;
+  $('fStockLbl').textContent = `Lager · Wert ${fmtMoney(Math.floor(f.stock) * price)}`;
   const ev = f.ev && now < f.ev.until ? f.ev : null;
   $('fEvent').hidden = !ev;
   if (ev) setHtml($('fEvent'), ev.type === 'stoer' ? `<b class="bad">🔥 Störung an der ${FLINES[ev.line].short}-Linie!</b> Die Linie steht still (behebt sich nach ${fmtClock((ev.until - now) / 1000)} min von selbst).
@@ -1809,6 +1816,7 @@ function renderFab() {
     : `<b>${FEVENTS[ev.type].label}</b> · noch ${fmtClock((ev.until - now) / 1000)} min`);
   setHtml($('fMarket'), `📈 <b>Markt:</b> Nachfrage <b class="${d >= 1 ? 'good' : 'bad'}">${pct(d)}</b> ${demand(now + 15000) > d ? '↑' : '↓'} · Preis je ${m.name} <b>${fmtMoney(price)}</b><br>
     🧾 Material je Turbine ${fmtMoney(Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k].per, 0))} · 👷 ${fStaff()} Leute kosten ${fmtMoney(fWages())}/s (steht die Montage, gibt's Kurzarbeit)<br>
+    💡 Material wird beim Fertigen bezahlt: Das Geld steckt in den Turbinen im Lager, bis sie verkauft sind. Ist das Lager voll oder die Kasse leer, kauft ein Zwischenhändler mit 15 % Abschlag – selbst verkaufen oder der Vertriebsleiter bringt den vollen Preis.<br>
     🛠 <b>Wartungsverträge:</b> ${nf0.format(f.soldMW)} MW verkauft zahlen <b>${fmtMoney(fSvc())}/s</b> · Ersatzteilverkauf ${fmtMoney(FAB_BASE)}/s`);
   $('fSell').textContent = `💰 Alle verkaufen (${nf0.format(Math.floor(f.stock))} × ${fmtMoney(price)})`; $('fSell').disabled = f.stock < 1;
   setHtml($('fOrder'), f.order ? `<b>${f.order.need} Turbinen</b> für <b>${fmtMoney(f.order.reward)}</b> (35 % über Listenpreis) · noch ${fmtClock(Math.max(0, (f.order.until - now) / 1000))} min
