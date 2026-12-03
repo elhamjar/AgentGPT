@@ -396,7 +396,7 @@ const RIVALS = [
   { name: '🇹🇼 Typhoon Wind Co.',    base: 1e3, T: 200, e: 3.1 },
 ];                                // Bürgerbeteiligung: 10 % der Erlöse an die Anwohner       // einmalige Upgrades (Stufe 0/1)               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
 const MGR = {
-  build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
+  build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Speicher, Elektrolyseure (mit H₂-Händler), Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
   trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch in Paketen ab 100 kg, sobald der Preis über 3 €/kg liegt', cost: 30000 },
   jobs:  { name: '📋 Disponent', desc: 'Nimmt automatisch den leichtesten Lieferauftrag an', cost: 40000 },
   repair: { name: '🔧 Werkstattleiter', desc: 'Repariert Defekte sofort und wartet abgenutzte Turbinen im idealen Moment: bei Flaute, Vereisung oder billigem Strom, nie kurz vor einem Sturm. Ab 50 % Zustand sofort', cost: 60000 },
@@ -1242,6 +1242,12 @@ function buildCandidates() {
     if ((n + 1) * mw <= cap && roomLeft(id) >= 1 && canBuild(id)) out.push({ name: `Turbine ${site.name}`, cost: tCost(n, id), gain: mw * v * (1 - wakeLoss(n + 1, S.wake)), buy: () => p.turbines.push(newTurbine()) });
     if (p.ships < MAX_SHIPS && n / p.ships > 12) out.push({ name: `${crew(id).icon} ${crew(id).one} ${site.name}`, cost: Math.round(SHIP_BASE * SHIP_GROWTH ** (p.ships - 1) * b), gain: n * mw * v * 0.03, buy: () => p.ships++ });
     if (n >= 10) lvl(`⚓ Hafen ${site.name}`, p, 'port', PORT_COST, n * mw * v * 0.02, b);
+    // Speicher/Elektrolyseur: lohnen vor allem, wenn bei gutem Wind mehr erzeugt wird, als das Kabel abnimmt
+    const over = Math.max(0, n * mw * 0.5 - cap), mwhVal = EUR_PER_MWH * site.price * bonus();
+    if (n >= 5 && p.bat < BAT_COST.length) lvl(`🔋 Speicher ${site.name}`, p, 'bat', BAT_COST, // ein Zyklus je Spieltag: billig laden, teuer verkaufen (abgeregelter Strom ist gratis)
+      (BAT_MWH[p.bat + 1] - BAT_MWH[p.bat]) * (res('storage') ? 1.5 : 1) * mwhVal * (over > 0 ? 1 : 0.5) / (HOUR_S * 24), b);
+    if (S.mgr.trade === 1 && n >= 5 && p.ely < ELY_COST.length) { const d = ELY_MW[p.ely + 1] - ELY_MW[p.ely]; // ohne H₂-Händler bliebe der Wasserstoff liegen
+      lvl(`⚗️ Elektrolyseur ${site.name}`, p, 'ely', ELY_COST, (Math.min(d, over) + d * 0.1) * h2PerMWh() * 2.5 * h2Mul() * bonus() / HOUR_S, b); }
   }
   lvl('Generatoren', S, 'gen', GEN_COST, E * (GEN_MW[S.gen + 1] / GEN_MW[S.gen] - 1));
   lvl('Rotoren', S, 'rotor', ROTOR_COST, E * 0.08);
