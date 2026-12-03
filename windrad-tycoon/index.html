@@ -226,6 +226,10 @@
       <select id="chalPick" style="margin-top:6px;width:100%;font-size:16px;padding:6px;border-radius:8px"></select></label>
     <div class="info" id="chalBox"></div>
     <button id="prestige">Repowering starten</button>
+    <h2>⭐ Konzernzentrale</h2>
+    <div class="info" id="hqInfo"></div>
+    <div id="perks" style="display:flex;flex-direction:column;gap:10px"></div>
+    <button id="autoToggle" class="up" style="margin-top:10px"></button>
     <h2>Lackierung</h2>
     <div id="skins"></div>
     <h2>Spielstand</h2>
@@ -235,6 +239,10 @@
     <button class="ghost" id="reset">Spielstand zurücksetzen</button>
   </section>
   <section data-panel="stock" hidden>
+    <h2>🤝 Stromliefervertrag</h2>
+    <div class="info" id="ppaInfo"></div>
+    <div id="ppa" style="display:flex;flex-direction:column;gap:10px"></div>
+    <h2>📈 Aktien</h2>
     <div class="info" id="depot"></div>
     <div id="stocks" style="display:flex;flex-direction:column;gap:10px"></div>
   </section>
@@ -266,10 +274,10 @@ const EUR_PER_MWS = 2;                                  // Spielgeld pro MW und 
 const HOUR_S = 25, EUR_PER_MWH = EUR_PER_MWS * HOUR_S;  // 1 Spielstunde = 25 s, ein Tag = 10 min
 const BASE_COST = 400, COST_GROWTH = 1.2, START_MONEY = 500;
 const CUT_IN = 3, CUT_OUT = 25;                         // m/s
-const GEN_MW      = [3, 5, 8, 10, 12, 15, 18, 22];              // Generator-Stufe -> Nennleistung je Turbine
-const GEN_COST    = [2500, 9000, 30000, 90000, 250000, 1.5e6, 6e6]; // Preis der nächsten Stufe
-const ROTOR_RATED = [12, 11, 10, 9.5, 9, 8.5];          // Rotor-Stufe -> Volllast ab (m/s)
-const ROTOR_COST  = [1500, 6000, 20000, 60000, 180000];
+const GEN_MW      = [3, 5, 8, 10, 12, 15, 18, 22, 26, 30];              // Generator-Stufe -> Nennleistung je Turbine
+const GEN_COST    = [2500, 9000, 30000, 90000, 250000, 1.5e6, 6e6, 3e7, 1.5e8]; // Preis der nächsten Stufe
+const ROTOR_RATED = [12, 11, 10, 9.5, 9, 8.5, 8, 7.5];          // Rotor-Stufe -> Volllast ab (m/s)
+const ROTOR_COST  = [1500, 6000, 20000, 60000, 180000, 2e6, 1.2e7];
 const CABLE_MW    = [30, 80, 200, 500, 1200, 3000];     // Seekabel je Park (MW), Kosten x Bau-Faktor
 const CABLE_COST  = [8000, 30000, 100000, 350000, 1200000];
 const BAT_MWH     = [0, 20, 60, 150, 400, 1000];        // Batteriespeicher je Park, 4 h Lade-/Entladedauer
@@ -349,6 +357,28 @@ const CHAL = {
 const chalCount = () => Object.keys(S.chalDone).length;
 // Grundlagenforschung nach der Klimaneutralen Welt: endlos, je Stufe +10 % Einnahmen
 const DEEP_BONUS = 0.1, deepCost = lvl => 2e9 * 3 ** lvl;
+// Konzernzentrale: Know-how (je Repowering so viel wie Bonuspunkte) kauft dauerhafte Vorteile
+const PERKS = {
+  akad: { name: '🎓 Manager-Akademie', desc: 'Manager bleiben beim Repowering eingestellt', cost: [5] },
+  auto: { name: '🤖 Autopilot', desc: 'Repowert automatisch (auch offline), sobald ein Durchgang mindestens 50 % mehr Bonuspunkte bringt (mind. 3) – abschaltbar', cost: [12], req: 'akad' },
+  cap:  { name: '💼 Startkapital', desc: 'Neustart mit 10.000 € / 100.000 € / 1 Mio. €', cost: [2, 6, 15] },
+  away: { name: '🛰 Fernleitwarte', desc: '+12 h Offline-Zeit je Stufe', cost: [3, 8] },
+  lab:  { name: '🧑‍🔬 Forschungsnetzwerk', desc: 'Forschung und Megaprojekte 25 % schneller je Stufe', cost: [4, 10] },
+  gull: { name: '🐟 Möwenfutter', desc: 'Goldene Möwen kommen doppelt so oft und bringen dreimal so viel', cost: [3] },
+};
+const START_CAP = [START_MONEY, 1e4, 1e5, 1e6];
+const perk = id => S.perk[id] || 0;
+const resMin = id => RESEARCH[id].min * (1 - 0.25 * perk('lab'));
+const offCap = () => (24 + 12 * perk('away')) * 3600;
+const goldGap = () => rand(120, 300) * 1000 / (perk('gull') ? 2 : 1);
+const autoDue = () => S.autoOn && perk('auto') > 0 && S.earned >= PRESTIGE_MIN && prestigeGain(S.earned) >= Math.max(3, Math.ceil(S.prestige * 0.5));
+let autoCount = 0; // automatische Repowerings seit dem Laden (für den Willkommen-Bericht)
+// Stromlieferverträge: Festpreis statt Börsenpreis (auch keine Krisen-Verdopplung, aber keine Nacht-/Solartiefs). Angebote wechseln alle 10 min
+const PPA_KINDS = [['🖥 Rechenzentrum', 1, 0.9, 1.1], ['🏭 Aluminiumhütte', 3, 0.85, 1.0], ['🚆 Bahnstrom', 0.5, 1.0, 1.25]]; // Name, Dauer in Spieltagen, Preisspanne
+const ppaOffers = (now = Date.now()) => { let x = Math.imul(Math.floor(now / 600000), 2654435761) >>> 0;
+  const r = () => (x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 4294967296; // fester Zufall je 10-min-Fenster, kein Speicher nötig
+  return PPA_KINDS.map(([name, days, lo, hi]) => ({ name, dur: days * HOUR_S * 24, f: Math.round((lo + r() * (hi - lo)) * 100) / 100 })); };
+const ppaOn = now => !!S.ppa && now < S.ppa.until;
 // Lackierungen (nur Optik)
 const SKINS = {
   classic: { name: '⚪ Klassisch', ok: () => true },
@@ -379,7 +409,7 @@ const MGR = {
 const MGR0 = () => Object.fromEntries(Object.keys(MGR).map(k => [k, 0]));
 // Erfundene Firmen. ev: Kurs-Schub, solange in einem deiner Parks dieses Ereignis läuft
 const STOCKS = {
-  nordwind: { name: '🌬 NordWind AG',       base: 120, vol: 0.005, div: 0.003,  ev: { krise: 1, flaute: -1, vogel: -0.5, protest: -0.5 }, desc: 'Windkraft · steigt in der Energiekrise, fällt bei Flaute, Vogelzug und Protesten' },
+  nordwind: { name: '🌬 NordWind AG',       base: 120, vol: 0.005, div: 0.003,  ev: { krise: 1, front: 0.5, flaute: -1, vogel: -0.5, protest: -0.5 }, desc: 'Windkraft · steigt in der Energiekrise und bei Starkwind, fällt bei Flaute, Vogelzug und Protesten' },
   kabel:    { name: '🔌 Elbe Kabelwerke',   base: 60,  vol: 0.006, div: 0.0015,  ev: { kabel: 1.5 },           desc: 'Seekabel · steigt bei Kabelschäden' },
   sonne:    { name: '☀️ Sonnenfeld Solar',  base: 40,  vol: 0.008, div: 0,     ev: { solar: 1.5, sturm: -0.5 }, desc: 'Solar · steigt bei Solarspitzen, schwankt stark, keine Dividende' },
   gas:      { name: '🔥 Nordsee Gas',       base: 200, vol: 0.004, div: 0.0025, ev: { krise: 1.2, flaute: 1 }, desc: 'Gaskraftwerke · steigt bei Krise und Flaute' },
@@ -408,7 +438,7 @@ const INS_RATE = 0.03, INS_COVER = 0.75;                    // Versicherung: Pr�
 const LOAN_RATE = 0.03;                                     // Kreditzinsen pro Spieltag
 const SEASON_S = HOUR_S * 24 * 3;                           // eine Jahreszeit = 3 Spieltage = 30 min
 const ACH_BONUS = 0.02, PRESTIGE_BONUS = 0.1, PRESTIGE_MIN = 1e7;
-const OFFLINE_CAP_S = 24 * 3600, OFFLINE_STEP_S = 10, OFFLINE_MAX_STEPS = 2880; // lange Pausen in größeren Schritten, damit das Laden schnell bleibt
+const OFFLINE_STEP_S = 10, OFFLINE_MAX_STEPS = 2880; // lange Pausen in größeren Schritten, damit das Laden schnell bleibt
 const SAVE_KEY = 'windpark-cux';
 // Strompreis über den Tag (Faktor je Stunde): nachts billig, Abendspitze teuer
 const PRICE_CURVE = [0.6, 0.55, 0.5, 0.5, 0.55, 0.7, 0.95, 1.2, 1.25, 1.1, 1, 0.9, 0.8, 0.8, 0.85, 0.95, 1.15, 1.4, 1.55, 1.5, 1.3, 1.1, 0.9, 0.7];
@@ -421,9 +451,10 @@ const EVENTS = {
   protest:{ label: '📢 Bürgerprotest', hint: 'Baustopp – in diesem Park gerade keine neuen Turbinen. Bürgerbeteiligung verhindert Proteste', dur: [60, 120] },
   vogel:  { label: '🦅 Vogelzug', hint: 'Turbinen drosseln zum Schutz der Zugvögel – halbe Leistung (mit Vogelradar kaum Verlust)', dur: [40, 80] },
   gewitter: { label: '🌩 Gewitter', hint: 'Blitze schlagen in Turbinen ein – Blitzschutz leitet sie ab', dur: [40, 70], wind: [13, 19] },
+  front:  { label: '🌬 Starkwindfront', hint: 'Kräftiger, gleichmäßiger Wind ohne Sturmböen – alle Turbinen auf Volllast', dur: [50, 90], wind: [15, 20] },
   kabel:  { label: '🔌 Kabelschaden', hint: 'Seekabel beschädigt – nur 30 % Netzkapazität, Speicher und H₂ fangen den Rest auf', dur: [60, 120] },
 };
-const KINDS = ['defekt', 'sturm', 'flaute', 'eis', 'solar', 'krise', 'kabel', 'foerder', 'vogel', 'protest', 'gewitter', 'nichts'];
+const KINDS = ['defekt', 'sturm', 'flaute', 'eis', 'solar', 'krise', 'kabel', 'foerder', 'vogel', 'protest', 'gewitter', 'front', 'nichts'];
 const SEASONS = [ // Jahreszeit je Standort; Südhalbkugel um ein halbes Jahr versetzt
   { name: 'Frühling', icon: '🌱', wind: 0, storm: 1, flaute: 1 },
   { name: 'Sommer', icon: '☀️', wind: -1.5, storm: 0.6, flaute: 1.6 },
@@ -506,7 +537,7 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false });
-const fresh = (now = Date.now()) => ({ v: 17, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 18, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 function migrate(s) {
@@ -540,6 +571,7 @@ function migrate(s) {
   if (s?.v === 14) s = { ...s, v: 15, run: {} }; // Ziele, die schon erfüllt sind, gibt es beim nächsten Blick
   if (s?.v === 15) s = { ...s, v: 16, chal: null, chalDone: {}, deep: 0 };
   if (s?.v === 16) s = { ...s, v: 17, mgr: { ...MGR0(), ...s.mgr } };
+  if (s?.v === 17) s = { ...s, v: 18, kh: s.prestige, perk: {}, autoOn: false, ppa: null }; // bisherige Bonuspunkte zählen als Know-how
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -557,7 +589,8 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 17 && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 18 && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
+  && (s.ppa === null || (fin(s.ppa, ['f', 'until']) && s.ppa.f > 0 && s.ppa.f < 2 && typeof s.ppa.name === 'string' && PPA_KINDS.some(k => k[0] === s.ppa.name))) && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
   && lvlMax(s.lep, LEP_COST.length) && lvlMax(s.soft, SOFT_COST.length) && lvlMax(s.tut, TUT.length)
@@ -669,7 +702,7 @@ function breakTurbine(id, i, why, quiet) {
 function pickKind(id, now) {
   const site = SITES[id], se = seasonOf(id, now);
   const w = [0.4 * (1 - 0.25 * S.cms), 0.3 * site.storm * se.storm, 0.3 * site.flaute * se.flaute,
-    se === SEASONS[3] && site.cold ? 0.25 : 0, se === SEASONS[1] ? 0.2 : 0, 0.07, 0.07, 0.05, se === SEASONS[0] || se === SEASONS[2] ? 0.1 : 0, site.land && !S.sites[id].citizen ? 0.12 : 0, se === SEASONS[1] ? 0.12 : 0.04]; // …, Vogelzug (Frühling/Herbst), Protest (nur an Land), Gewitter (v. a. Sommer)
+    se === SEASONS[3] && site.cold ? 0.25 : 0, se === SEASONS[1] ? 0.2 : 0, 0.07, 0.07, 0.05, se === SEASONS[0] || se === SEASONS[2] ? 0.1 : 0, site.land && !S.sites[id].citizen ? 0.12 : 0, se === SEASONS[1] ? 0.12 : 0.04, se === SEASONS[2] || se === SEASONS[3] ? 0.08 : 0.04]; // …, Starkwindfront (Herbst/Winter);, Vogelzug (Frühling/Herbst), Protest (nur an Land), Gewitter (v. a. Sommer)
   if (S.chal === 'sturm') { w[1] *= 3; w[10] *= 3; }
   w.push(Math.max(0, 1 - w.reduce((a, b) => a + b))); // nichts
   let r = Math.random() * w.reduce((a, b) => a + b), k = 0;
@@ -752,9 +785,9 @@ function stepPark(id, p, dt, now, quiet) {
     else if (Math.random() < breakRisk * (1.1 - t.cond / 100)) breakTurbine(id, i, 'Sturmschaden', quiet);
   });
   // Energiefluss: Wasserstoff (wenn lohnender) -> Speicher laden (wenn billig) -> Netz (Kabel-Limit) -> Überschuss in Speicher/H2 -> abgeregelt
-  const dp = p.event?.type === 'solar' ? -0.3 : dayPrice(localHour(id, now)) * (p.event?.type === 'krise' ? 2 : 1);
+  const dp = p.event?.type === 'solar' ? -0.3 : dayPrice(localHour(id, now)) * (p.event?.type === 'krise' ? 2 : 1), sellP = ppaOn(now) ? S.ppa.f : dp;
   const landMul = (p.citizen ? 1 - CITIZEN_SHARE : 1) * (id === 'kast' && p.spec && hour >= 9 && hour < 17 ? 1.15 : 1) * (id === 'gansu' && p.spec ? 1.4 : 1);
-  const gridVal = EUR_PER_MWH * site.price * dp * (1 + 0.04 * S.soft) * landMul * (res('trade') ? 1.08 : 1) * (res('supergrid') ? 1.15 : 1), cheap = BAT_CHEAP + 0.05 * S.soft, dear = BAT_DEAR - 0.05 * S.soft, h2Val = S.h2Price * h2PerMWh() * h2Mul();
+  const gridVal = EUR_PER_MWH * site.price * sellP * (1 + 0.04 * S.soft) * landMul * (res('trade') ? 1.08 : 1) * (res('supergrid') ? 1.15 : 1), cheap = BAT_CHEAP + 0.05 * S.soft, dear = BAT_DEAR - 0.05 * S.soft, h2Val = S.h2Price * h2PerMWh() * h2Mul();
   const cap = cableMW(id), batMax = batCap(p), rate = batMax / 4, ely = ELY_MW[p.ely];
   const roomMW = Math.max(0, (batMax - p.soc) / BAT_EFF * HOUR_S / dt);
   let left = prod, toH2 = 0, charge = 0;
@@ -794,6 +827,8 @@ function step(dt, now, quiet) {
   if (S.debt > 0) S.debt += S.debt * LOAN_RATE * dt / (HOUR_S * 24);
   S.h2Price = Math.max(1.2, Math.min(4, S.h2Price + (Math.random() - 0.5) * Math.sqrt(dt) * 0.08 + (2.5 - S.h2Price) * 0.002 * dt));
   if (now >= S.nextOffersAt) { S.offers = [makeOffer(), makeOffer(), makeOffer()]; S.nextOffersAt = now + 300000; }
+  if (S.ppa && now >= S.ppa.until) { if (!quiet) toast(`🤝 Stromliefervertrag mit ${S.ppa.name} ausgelaufen`); S.ppa = null; }
+  if (autoDue()) { prestigeNow(null, quiet); autoCount++; return; }
   if (S.job && S.job.done >= S.job.need) {
     S.money += S.job.reward; S.stats.jobs++;
     if (!quiet) { toast(`✅ Auftrag ${S.job.city} erfüllt: +${fmtMoney(S.job.reward)}`); ping(1046); }
@@ -813,7 +848,7 @@ const slotOf = id => RESEARCH[id].mega ? 'mcur' : 'cur'; // Forschung und Megapr
 function startResearch(id, now = Date.now()) {
   const r = RESEARCH[id];
   if (S.research[slotOf(id)] || !resAvail(id) || S.money < r.cost) return false;
-  S.money -= r.cost; S.research[slotOf(id)] = { id, until: now + r.min * 60000 };
+  S.money -= r.cost; S.research[slotOf(id)] = { id, until: now + resMin(id) * 60000 };
   return true;
 }
 function stepStocks(dt, now) {
@@ -836,14 +871,14 @@ const maxBuy = k => Math.max(0, Math.floor(S.money / (S.stocks[k].p * (1 + STOCK
 const countDown = () => allTurbines().filter(t => t.down).length;
 // Ein Pfad für laufendes Spiel, Hintergrund-Tab und geschlossenes Spiel
 function showAway(span, capped, rows) {
-  setHtml($('awayTxt'), `👋 <b>Willkommen zurück!</b> Du warst ${fmtDuration(span)} weg${capped ? ` (mehr als ${OFFLINE_CAP_S / 3600} h zählen nicht)` : ''}.
+  setHtml($('awayTxt'), `👋 <b>Willkommen zurück!</b> Du warst ${fmtDuration(span)} weg${capped ? ` (mehr als ${offCap() / 3600} h zählen nicht)` : ''}.
     <div class="ach">${rows.filter(([, v]) => v !== 0).map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>`);
   $('away').hidden = false;
 }
 function tick(now) {
   const dt = (now - S.last) / 1000;
   if (dt > 5) { // war weg: in 10-s-Schritten nachsimulieren, ohne Einzelmeldungen
-    const span = Math.min(dt, OFFLINE_CAP_S), stepS = Math.max(OFFLINE_STEP_S, span / OFFLINE_MAX_STEPS);
+    const span = Math.min(dt, offCap()), a0 = autoCount, stepS = Math.max(OFFLINE_STEP_S, span / OFFLINE_MAX_STEPS);
     const b = { money: S.money, mwh: S.stats.mwh, turb: allTurbines().length, res: Object.keys(S.research.done).length, jobs: S.stats.jobs, quests: S.stats.quests, down: countDown(), sites: Object.keys(S.sites).length };
     for (let t = now - span * 1000, left = span; left > 0; left -= stepS) {
       const d = Math.min(stepS, left);
@@ -851,10 +886,10 @@ function tick(now) {
       step(d, t, true);
     }
     const gain = S.money - b.money, broke = countDown() - b.down;
-    if (span >= 60) showAway(span, dt > OFFLINE_CAP_S, [
+    if (span >= 60) showAway(span, dt > span, [['♻️ Automatisch repowert', autoCount - a0],
       [gain >= 0 ? '💰 Verdient' : '💸 Ausgegeben', `${gain >= 0 ? '+' : ''}${fmtMoney(gain)}`],
       ['⚡ Strom erzeugt', `${fmtNum(S.stats.mwh - b.mwh)} MWh`],
-      ['🌬 Neue Turbinen', allTurbines().length - b.turb], ['🌍 Neue Standorte', Object.keys(S.sites).length - b.sites],
+      ['🌬 Neue Turbinen', Math.max(0, allTurbines().length - b.turb)], ['🌍 Neue Standorte', Math.max(0, Object.keys(S.sites).length - b.sites)],
       ['🔬 Forschung fertig', Object.keys(S.research.done).length - b.res], ['📦 Aufträge erfüllt', S.stats.jobs - b.jobs],
       ['🎯 Tagesaufgaben abgeholt', S.stats.quests - b.quests], ['🔧 Gerade defekt', Math.max(0, broke)]]);
     else if (Math.abs(gain) >= 1) toast(`Während du weg warst: ${gain >= 0 ? '+' : ''}${fmtMoney(gain)}`);
@@ -957,16 +992,27 @@ function confirmTap(btn, msg) {
   setTimeout(() => { if (Date.now() - armedAt[btn.id] >= 6000) btn.textContent = btn.dataset.label; }, 6100);
   return false;
 }
-function doPrestige() {
+function prestigeNow(chal, quiet) {
   const g = prestigeGain(S.earned);
-  if (S.earned < PRESTIGE_MIN || !confirmTap($('prestige'), `⚠️ Parks, Geld, Aktien und Technik werden zurückgesetzt – du erhältst ${g} Bonuspunkt(e) = dauerhaft +${g * PRESTIGE_BONUS * 100} % Einnahmen. Zum Bestätigen nochmal tippen.`)) return;
   // Statistik zählt je Durchgang neu; Strom/CO₂ und erledigte Aufgaben laufen über alle Durchgänge
   const prog = S.quests.list.map(questProg), stats = { ...fresh().stats, mwh: S.stats.mwh, quests: S.stats.quests };
-  const ch = $('chalPick').value, chal = Object.hasOwn(CHAL, ch) ? ch : null;
-  const keep = { prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin, chalDone: S.chalDone, deep: S.deep, chal };
-  S = { ...fresh(), ...keep }; sel = S.view; showTab('park'); $('chalPick').value = '';
+  const keep = { prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin, chalDone: S.chalDone, deep: S.deep, chal,
+    kh: S.kh + g, perk: S.perk, autoOn: S.autoOn, money: START_CAP[perk('cap')], mgr: perk('akad') && chal !== 'solo' ? S.mgr : MGR0() };
+  S = { ...fresh(), ...keep }; sel = S.view;
   S.quests.list.forEach((x, i) => { x.base = QUESTS[x.k].get() - prog[i]; }); // Fortschritt der Tagesaufgaben bleibt
-  toast(`♻️ Repowering abgeschlossen: jetzt +${Math.round(S.prestige * PRESTIGE_BONUS * 100)} % Einnahmen${chal ? ` · Herausforderung: ${CHAL[chal].name}` : ''}`);
+  const msg = `♻️ Repowering abgeschlossen: +${g} Punkte, jetzt +${Math.round(S.prestige * PRESTIGE_BONUS * 100)} % Einnahmen · +${g} ⭐ Know-how${chal ? ` · Herausforderung: ${CHAL[chal].name}` : ''}`;
+  if (quiet) logMsg(msg); else toast(msg);
+}
+function doPrestige() {
+  const g = prestigeGain(S.earned);
+  if (S.earned < PRESTIGE_MIN || !confirmTap($('prestige'), `⚠️ Parks, Geld, Aktien und Technik werden zurückgesetzt – du erhältst ${g} Bonuspunkt(e) = dauerhaft +${g * PRESTIGE_BONUS * 100} % Einnahmen und ${g} ⭐ Know-how. Zum Bestätigen nochmal tippen.`)) return;
+  const ch = $('chalPick').value;
+  prestigeNow(Object.hasOwn(CHAL, ch) ? ch : null, false); showTab('park'); $('chalPick').value = '';
+}
+function buyPerk(id) {
+  const d = PERKS[id], l = perk(id), c = d.cost[l];
+  if (c === undefined || S.kh < c || (d.req && !perk(d.req))) return;
+  S.kh -= c; S.perk[id] = l + 1; ping(1318); toast(`⭐ ${d.name}${d.cost.length > 1 ? ` Stufe ${l + 1}` : ''} freigeschaltet`);
 }
 const act = fn => (...args) => { initAudio(); fn(...args); save(); renderHud(); };
 $('buy').addEventListener('click', act(() => buyTurbines(1)));
@@ -1018,6 +1064,10 @@ $('quests').addEventListener('click', act(e => { const b = e.target.closest('but
 $('awayOk').addEventListener('click', () => { $('away').hidden = true; });
 $('skins').addEventListener('click', act(e => { const b = e.target.closest('[data-skin]'); if (b && SKINS[b.dataset.skin].ok()) S.skin = b.dataset.skin; }));
 $('upDeep').addEventListener('click', act(() => { const c = deepCost(S.deep); if (res('world') && S.money >= c) { S.money -= c; S.deep++; ping(1318); toast(`🧪 Grundlagenforschung Stufe ${S.deep}: +${pct(DEEP_BONUS * S.deep)} Einnahmen`); } }));
+$('perks').addEventListener('click', act(e => { const b = e.target.closest('[data-perk]'); if (b) buyPerk(b.dataset.perk); }));
+$('autoToggle').addEventListener('click', act(() => { S.autoOn = !S.autoOn; }));
+$('ppa').addEventListener('click', act(e => { const b = e.target.closest('[data-ppa]'), o = b && ppaOffers()[+b.dataset.ppa];
+  if (o && !ppaOn(Date.now())) { S.ppa = { name: o.name, f: o.f, until: Date.now() + o.dur * 1000 }; ping(1046); toast(`🤝 Vertrag mit ${o.name}: ${pct(o.f)} Festpreis`); } }));
 $('tutNext').addEventListener('click', act(() => { S.tut++; }));
 // Turbine im Bild antippen -> in der Liste zeigen
 $('sea').addEventListener('click', e => {
@@ -1027,8 +1077,8 @@ $('sea').addEventListener('click', e => {
     toast('🌠 Sternschnuppe! Wunsch erfüllt: 60 s doppelte Einnahmen'); confetti(); renderHud(); return;
   } }
   if (gold) { const g = goldPos(Date.now()); if (Math.hypot(x - g.x, y - g.y) < 32) {
-    const v = Math.round(Math.max(500, typicalEps() * 60));
-    gold = null; nextGold = Date.now() + rand(120, 300) * 1000; S.money += v; S.stats.gulls++; initAudio(); ping(1568);
+    const v = Math.round(Math.max(500, typicalEps() * 60) * (perk('gull') ? 3 : 1));
+    gold = null; nextGold = Date.now() + goldGap(); S.money += v; S.stats.gulls++; initAudio(); ping(1568);
     toast(`✨ Goldene Möwe gefangen: +${fmtMoney(v)}`); save(); renderHud(); return;
   } }
   const hit = [...hits].reverse().find(h => Math.abs(x - h.x) < h.w && y > h.top && y < h.base); // vordere Reihen zuerst
@@ -1096,7 +1146,7 @@ function mgrWishes(now) {
   if (S.mgr.expand === 1) w.expand = expandCands(now).sort((a, b) => a.cost - b.cost)[0];
   if (S.mgr.lab === 1) {
     const id = Object.keys(RESEARCH).filter(id => resAvail(id) && !S.research[slotOf(id)]).sort((a, b) => RESEARCH[a].cost - RESEARCH[b].cost)[0];
-    if (id) w.lab = { name: RESEARCH[id].name, cost: RESEARCH[id].cost, buy: () => { S.research[slotOf(id)] = { id, until: now + RESEARCH[id].min * 60000 }; } };
+    if (id) w.lab = { name: RESEARCH[id].name, cost: RESEARCH[id].cost, buy: () => { S.research[slotOf(id)] = { id, until: now + resMin(id) * 60000 }; } };
   }
   return w;
 }
@@ -1583,6 +1633,8 @@ function renderHud() {
   if (visible('world')) renderWorld();
   if (visible('goals')) { renderGoals(); renderQuests(); renderSkins(); }
   if (visible('lab')) { renderLab(); renderDeep(); }
+  if (visible('goals')) renderHQ();
+  if (visible('stock')) renderPPA();
   if (visible('info')) renderInfo();
   if (visible('stock')) renderStocks();
   $('tut').hidden = S.tut >= TUT.length;
@@ -1637,10 +1689,24 @@ function renderLab() {
     const r = RESEARCH[id], row = $('rs-' + id), btn = row.querySelector('button'), done = res(id), cur = S.research[slotOf(id)], running = cur?.id === id;
     row.classList.toggle('done', done);
     setHtml(row.querySelector('span'), `<b>${r.name}</b><br>${r.desc}${r.req && !res(r.req) ? `<br>🔒 braucht ${RESEARCH[r.req].name}` : ''}`
-      + (running ? `<div class="progress"><i style="width:${Math.min(100, 100 - (cur.until - now) / (r.min * 600))}%"></i></div>` : ''));
-    btn.textContent = done ? (r.mega ? '✓ gebaut' : '✓ erforscht') : running ? `${fmtClock(Math.max(0, (cur.until - now) / 1000))} min` : `${fmtMoney(r.cost)} · ${r.min} min`;
+      + (running ? `<div class="progress"><i style="width:${Math.min(100, 100 - (cur.until - now) / (resMin(id) * 600))}%"></i></div>` : ''));
+    btn.textContent = done ? (r.mega ? '✓ gebaut' : '✓ erforscht') : running ? `${fmtClock(Math.max(0, (cur.until - now) / 1000))} min` : `${fmtMoney(r.cost)} · ${nf1.format(resMin(id))} min`;
     btn.disabled = done || running || !!cur || !resAvail(id) || S.money < r.cost;
   }
+}
+function renderHQ() {
+  setHtml($('hqInfo'), `Jedes Repowering bringt so viel <b>⭐ Know-how</b> wie Bonuspunkte. Know-how kostet keine Bonuspunkte und bleibt für immer.<br>Verfügbar: <b>${nf0.format(S.kh)} ⭐</b>`);
+  setHtml($('perks'), Object.entries(PERKS).map(([id, d]) => { const l = perk(id), c = d.cost[l], lock = d.req && !perk(d.req);
+    return `<div class="res${c === undefined ? ' done' : ''}"><span><b>${d.name}</b>${d.cost.length > 1 ? ` (${l}/${d.cost.length})` : ''}<br>${d.desc}${lock ? `<br>🔒 braucht ${PERKS[d.req].name}` : ''}</span>
+      <button data-perk="${id}"${c === undefined || lock || S.kh < c ? ' disabled' : ''}>${c === undefined ? '✓' : `${c} ⭐`}</button></div>`; }).join(''));
+  $('autoToggle').hidden = !perk('auto');
+  setHtml($('autoToggle'), upHtml(`🤖 Autopilot: ${S.autoOn ? 'AN' : 'AUS'}`, S.autoOn ? `Repowert bei ${Math.max(3, Math.ceil(S.prestige * 0.5))} Punkten (jetzt möglich: ${prestigeGain(S.earned)}) · Tippen zum Abschalten` : 'Tippen zum Einschalten'));
+}
+function renderPPA() {
+  const now = Date.now(), on = ppaOn(now);
+  setHtml($('ppaInfo'), `Ein Abnehmer kauft deinen ganzen Strom zum <b>Festpreis</b> (in % des Normalpreises), egal ob Nacht, Solarspitze oder Energiekrise. Lohnt sich, wenn der Festpreis über dem Durchschnitt (~95 %) liegt – dafür entgeht dir die Krisen-Verdopplung. Angebote wechseln alle 10 min.<br>`
+    + (on ? `✅ Läuft: <b>${S.ppa.name}</b> zu <b>${pct(S.ppa.f)}</b> · noch ${fmtClock((S.ppa.until - now) / 1000)} min` : 'Kein Vertrag aktiv.'));
+  setHtml($('ppa'), on ? '' : ppaOffers(now).map((o, i) => `<div class="res"><span><b>${o.name}</b><br>Festpreis <b>${pct(o.f)}</b> für ${fmtDuration(o.dur)}</span><button data-ppa="${i}">Unterschreiben</button></div>`).join(''));
 }
 function renderDeep() {
   const c = deepCost(S.deep), ok = res('world');
@@ -2073,7 +2139,7 @@ function frame(t) {
   if (now - lastSave > 5000) { checkDaily(); save(); lastSave = now; }
   if (now - cloud.at > 60000) cloudSave();
   if (!gold && now >= nextGold) gold = { at: now };
-  if (gold && now - gold.at > GOLD_MS) { gold = null; nextGold = now + rand(120, 300) * 1000; }
+  if (gold && now - gold.at > GOLD_MS) { gold = null; nextGold = now + goldGap(); }
   requestAnimationFrame(frame);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); cloudSave(); } else tick(Date.now()); });
