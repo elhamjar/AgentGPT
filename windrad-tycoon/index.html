@@ -522,6 +522,7 @@ const fTurbRate = () => Math.min(...Object.keys(FLINES).map(fLineRate));
 const fBottleneck = () => Object.keys(FLINES).reduce((a, k) => fLineRate(k) < fLineRate(a) ? k : a);
 const fRepairCost = () => Math.round(fUpCost(S.fab.ev.line) * 0.05);
 const fPatGain = () => Math.max(0, Math.floor(Math.cbrt(S.fab.allEarned / 1e9) + 1e-9) - S.fab.pat); // 1 Mrd. gesamt = 1 Patent, 1 Bio. = 10, 1.000 Bio. = 100 (Kubikwurzel bremst die Spirale)
+const fWorkAt = {}; // wann eine Linie zuletzt wirklich gearbeitet hat (nur für die Anzeige)
 const fMgrAt = { pm: 0, werk: 0 }; // nächster erlaubter Manager-Kauf (nur im Speicher)
 const fabLog = []; // was in der Fabrik passiert (Dialoge, Verkäufe) – nur im Speicher
 function fNote(msg) { fabLog.unshift(msg); fabLog.length = Math.min(fabLog.length, 6); }
@@ -579,10 +580,10 @@ function fabTick(dt, now, quiet) {
   const lo = Math.min(...['blade', 'tower', 'nacelle'].map(j => f.parts[j] / FLINES[j].per)); // knappstes Teil in Turbinen-Sätzen
   for (const k of ['blade', 'tower', 'nacelle']) { // Material wird beim Fertigen bezahlt; voller Puffer -> Linie wartet; max. 1 Satz Vorsprung, sonst kauft eine Linie das Geld weg
     const n = Math.min(fRate(k, now) * dt, Math.max(0, Math.min(fBuf(k), (lo + 1) * FLINES[k].per) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / fMat(k));
-    f.money -= n * fMat(k); f.parts[k] += n;
+    f.money -= n * fMat(k); f.parts[k] += n; if (n > 0) fWorkAt[k] = now;
   }
   const a = Math.max(0, Math.min(ra * dt, f.parts.blade / 3, f.parts.tower, f.parts.nacelle, fCap() - f.stock));
-  f.parts.blade -= 3 * a; f.parts.tower -= a; f.parts.nacelle -= a; f.stock += a;
+  f.parts.blade -= 3 * a; f.parts.tower -= a; f.parts.nacelle -= a; f.stock += a; if (a > 0) fWorkAt.asm = now;
   f.money -= Math.min(Math.max(0, f.money), fWages() * dt * (ra > 0 ? a / (ra * dt) : 0)); // Kurzarbeit: Löhne nur, soweit die Montage läuft -> kein Minus, keine Sackgasse
   fEarn((fSvc() + fBaseInc()) * dt);
   if (f.order && now > f.order.until) { fNote(`❌ Großauftrag verpasst`); f.order = null; }
@@ -2173,11 +2174,8 @@ const fab = { crane: 0, trucks: [], lastStock: null, nextMat: 0, sparks: [], puf
   cleaner: null, smokers: null, forks: null, vip: null, scene: null, nextScene: Date.now() + 8000, says: new Map(), ox: 0, oy: 0, k: 1, hits: [] };
 const fHired = k => k === 'chef' || !!S.fab[k];
 const fOffice = k => OFFICES.find(o => o.k === k);
-function fRunning(k) {
-  const f = S.fab;
-  if (fEv('stoer') && f.ev.line === k) return false;
-  if (k === 'asm') return f.parts.blade >= 3 && f.parts.tower >= 1 && f.parts.nacelle >= 1 && f.stock < fCap() - 0.01;
-  return f.parts[k] < fBuf(k) + 0.5 && f.money >= fMat(k);
+function fRunning(k) { // tatsächlich produziert in der letzten Sekunde – Teile-Stand allein springt bei hohem Tempo jedes Bild hin und her
+  return !(fEv('streikt') || fEv('stoer') && S.fab.ev.line === k) && Date.now() - (fWorkAt[k] ?? -1e9) < 1000;
 }
 // Wegfindung light: Leute laufen über feste Gänge (Wegpunkte), nie über die Bänder
 function fWalk(a, dt) {
@@ -2280,7 +2278,7 @@ function fBelt(c, k, y, run, dt, now) {
   c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(x0 + 2, y - bw / 2 + 3, x1 - x0, bw);
   c.fillStyle = '#3b4148'; c.fillRect(x0, y - bw / 2, x1 - x0, bw);
   c.fillStyle = '#1e2226'; c.fillRect(x0, y - bw / 2 + 2, x1 - x0, bw - 4);
-  if (run) fab.beltPh[k] = (fab.beltPh[k] + dt * (14 + 6 * Math.log2(S.fab.lines[k])) * (fBoost(now) ? 2.5 : 1)) % 24;
+  if (run) fab.beltPh[k] = (fab.beltPh[k] + dt * Math.min(70, (14 + 6 * Math.log2(S.fab.lines[k])) * (fBoost(now) ? 2.5 : 1))) % 24; // gedeckelt: sonst Stroboskop-Effekt
   c.strokeStyle = '#4a5057'; c.lineWidth = 1;
   for (let x = x0 + fab.beltPh[k] % 6; x < x1; x += 6) { c.beginPath(); c.moveTo(x, y - bw / 2 + 2); c.lineTo(x, y + bw / 2 - 2); c.stroke(); }
   for (let x = x0 + 8 + fab.beltPh[k]; x < x1 - 34; x += 24) fItem(c, k, x, y, 0.8 + 0.1 * (k === 'tower'));
@@ -2307,7 +2305,7 @@ function fBelt(c, k, y, run, dt, now) {
   // Beschilderung
   c.font = '700 8px system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillStyle = 'rgba(255,255,255,.8)';
   c.fillText(`${FLINES[k].name} · St. ${S.fab.lines[k]} · ${fmtNum(fRate(k) * 3600)}/h`, 64, y - 28);
-  if (k === fBottleneck()) { c.fillStyle = now % 900 < 450 ? '#ff4b4b' : '#7a2323'; c.textAlign = 'right'; c.fillText('⚠ ENGPASS', 250, y - 28); }
+  if (k === fBottleneck()) { c.fillStyle = now % 900 < 450 ? '#ff4b4b' : '#7a2323'; c.textAlign = 'right'; c.fillText(64 + c.measureText(`${FLINES[k].name} · St. ${S.fab.lines[k]} · ${fmtNum(fRate(k) * 3600)}/h`).width > 200 ? '⚠' : '⚠ ENGPASS', 250, y - 28); }
 }
 function fItem(c, k, x, y, s) {
   c.save(); c.translate(x, y); c.scale(s, s);
@@ -2520,8 +2518,9 @@ function drawFab(dt, t) {
   c.fillStyle = '#1f2a34'; c.fillRect(hx, hy, hw, hh);
   c.strokeStyle = '#ffc63a'; c.lineWidth = 1.5; c.setLineDash([6, 4]); c.strokeRect(hx + 3, hy + 3, hw - 6, hh - 6); c.setLineDash([]);
   const g = c.createRadialGradient(hx + hw / 2, hy + hh / 2, 4, hx + hw / 2, hy + hh / 2, 70); g.addColorStop(0, 'rgba(255,240,200,.18)'); g.addColorStop(1, 'rgba(255,240,200,0)'); c.fillStyle = g; c.fillRect(hx, hy, hw, hh);
-  if (asm) fab.crane += dt * 0.9;
-  const prog = f.stock >= fCap() - 0.01 ? 4 : Math.floor((f.stock % 1) * 5);
+  if (asm) { fab.crane += dt * 0.9; // Anzeige-Takt höchstens eine Turbine je 2,5 s – das echte Tempo steht in der Beschriftung, sonst flackert es nur noch
+    fab.asmPh = (fab.asmPh || 0) + dt * Math.min(fRate('asm'), 0.4); if (fab.asmPh >= 1) { fab.asmPh %= 1; fab.yard = Math.min(14, (fab.yard || 0) + 1); } }
+  const prog = f.stock >= fCap() - 0.01 ? 4 : Math.min(4, Math.floor((fab.asmPh || 0) * 5));
   const ms = 2.3 + 0.15 * f.model;
   fTurbineTop(c, hx + hw * 0.58, hy + hh * 0.5, ms, prog, now / 3000);
   for (let i = 0; i < Math.min(4, 1 + Math.floor((f.lines.asm - 1) / 3)); i++) fPerson(c, hx + 14 + (i % 2) * 48, hy + hh * 0.34 + Math.floor(i / 2) * 82, { id: `w:asm:${i}`, shirt: '#2f6fb3', helm: '#ffffff', vest: true, dir: i % 2 ? Math.PI : 0, work: asm ? now / 160 + i : 0 });
@@ -2531,9 +2530,9 @@ function drawFab(dt, t) {
   c.fillStyle = '#56616b'; c.fillRect(hx - 2, hy, 3, hh); c.fillRect(hx + hw - 1, hy, 3, hh);
   if (asm && Math.random() < dt * 30) fab.sparks.push({ x: hx + hw * 0.55 + rand(-10, 10), y: hy + hh * 0.5 + rand(-7, 7), vx: rand(-30, 30), vy: rand(-30, 30), l: 0.4 });
   c.font = '700 8px system-ui'; c.fillStyle = 'rgba(255,255,255,.8)'; c.textAlign = 'center'; c.textBaseline = 'bottom';
-  c.fillText(`🔩 ${fModel().name} · ${fmtNum(fRate('asm') * 3600)}/h`, hx + hw / 2, hy - 1);
+  c.font = '700 7px system-ui'; c.fillText(`🔩 ${fModel().name.split(' ')[0]} · ${fmtNum(fRate('asm') * 3600)}/h`, hx + hw / 2, hy - 1); c.font = '700 8px system-ui';
   // Lager rechts
-  const yx = 342, yw = 52, cols = 2, rows = 7, cells = cols * rows, full = Math.round(Math.min(1, f.stock / fCap()) * cells);
+  const yx = 342, yw = 52, cols = 2, rows = 7, cells = cols * rows, full = Math.max(Math.round(Math.min(1, f.stock / fCap()) * cells), fab.yard || 0); // fertige Turbinen warten kurz auf den Lkw
   c.fillStyle = '#26313b'; c.fillRect(yx, hy, yw, hh);
   for (let i = 0; i < cells; i++) { const gx = yx + yw * (0.27 + 0.46 * (i % cols)), gy = hy + 18 + 31 * Math.floor(i / cols);
     c.strokeStyle = 'rgba(255,255,255,.08)'; c.strokeRect(gx - 11, gy - 13, 22, 26); if (i < full) fTurbineTop(c, gx, gy, 0.8, 4, 0.3); }
@@ -2577,7 +2576,7 @@ function drawFab(dt, t) {
   for (const p of fab.puffs) { p.y -= dt * 6; p.x += dt * 2; p.r += dt * 2.2; c.fillStyle = p.dark ? `rgba(30,30,30,${p.l * 0.22})` : `rgba(235,235,235,${Math.min(0.6, p.l * (p.white ? 0.25 : 0.28))})`; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 7); c.fill(); }
   // Lkw auf der Straße
   if (now >= fab.nextMat && LANES.some(([key]) => fRunning(key))) { fab.trucks.push({ x: -30, dir: 1, load: 'mat', stop: 30, y: 464 }); fab.nextMat = now + 9000; }
-  if (fab.lastStock !== null && f.stock < fab.lastStock - 0.5 || f.sold > (fab.lastSold ?? f.sold)) { if (now > (fab.saleTruckAt || 0)) { fab.trucks.push({ x: 371, dir: 1, load: 'turb', y: 486 }); fab.saleTruckAt = now + 2500; } }
+  if (fab.lastStock !== null && f.stock < fab.lastStock - 0.5 || f.sold > (fab.lastSold ?? f.sold)) { if (now > (fab.saleTruckAt || 0)) { fab.trucks.push({ x: 371, dir: 1, load: 'turb', y: 486 }); fab.saleTruckAt = now + 2500; fab.yard = Math.max(0, (fab.yard || 0) - 2); } }
   fab.lastSold = f.sold;
   fab.lastStock = f.stock;
   fab.trucks = fab.trucks.filter(tr => tr.x < VW + 40 && tr.x > -40).slice(-10);
