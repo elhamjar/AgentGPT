@@ -1001,7 +1001,7 @@ function tick(now) {
   const dt = (now - S.last) / 1000;
   if (dt > 5) { // war weg: in 10-s-Schritten nachsimulieren, ohne Einzelmeldungen
     const span = Math.min(dt, offCap()), a0 = autoCount, stepS = Math.max(OFFLINE_STEP_S, span / OFFLINE_MAX_STEPS);
-    const b = { fab: S.fab.earned, money: S.money, mwh: S.stats.mwh, turb: allTurbines().length, res: Object.keys(S.research.done).length, jobs: S.stats.jobs, quests: S.stats.quests, down: countDown(), sites: Object.keys(S.sites).length };
+    const b = { life: S.lifetime, fab: S.fab.earned, money: S.money, mwh: S.stats.mwh, turb: allTurbines().length, res: Object.keys(S.research.done).length, jobs: S.stats.jobs, quests: S.stats.quests, down: countDown(), sites: Object.keys(S.sites).length };
     for (let t = now - span * 1000, left = span; left > 0; left -= stepS) {
       const d = Math.min(stepS, left);
       t += d * 1000;
@@ -1009,7 +1009,9 @@ function tick(now) {
     }
     const gain = S.money - b.money, broke = countDown() - b.down;
     if (span >= 60) showAway(span, dt > span, [['♻️ Automatisch repowert', autoCount - a0],
-      [gain >= 0 ? '💰 Verdient' : '💸 Ausgegeben', `${gain >= 0 ? '+' : ''}${fmtMoney(gain)}`],
+      // Kontostand allein täuscht: die Manager investieren das Verdiente gleich wieder
+      ['💰 Verdient', `+${fmtMoney(S.lifetime - b.life)}`], ['🏗 Investiert', S.lifetime - b.life - gain >= 1 ? fmtMoney(S.lifetime - b.life - gain) : 0],
+      ['🏦 Kapital', `${gain >= 0 ? '+' : '−'}${fmtMoney(Math.abs(gain))}`],
       ['⚡ Strom erzeugt', `${fmtNum(S.stats.mwh - b.mwh)} MWh`],
       ['🌬 Neue Turbinen', Math.max(0, allTurbines().length - b.turb)], ['🌍 Neue Standorte', Math.max(0, Object.keys(S.sites).length - b.sites)],
       ['🔬 Forschung fertig', Object.keys(S.research.done).length - b.res], ['📦 Aufträge erfüllt', S.stats.jobs - b.jobs],
@@ -1505,7 +1507,7 @@ const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFr
 const nfMax1 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const nfC = new Intl.NumberFormat('de-DE', { notation: 'compact', maximumFractionDigits: 2 });
 const fmtMoney = x => (Math.abs(x) < 1e6 ? nf0.format(Math.floor(x)) : nfC.format(x)) + ' €';
-const fmtNum = x => Math.abs(x) < 1e5 ? nfMax1.format(x) : nfC.format(x);
+const fmtNum = x => Math.abs(x) < 1e5 ? nfMax1.format(x) : Math.abs(x) < 1e6 ? nf0.format(x) : nfC.format(x);
 const fmtDuration = s => s < 3600 ? `${Math.round(s / 60)} min` : `${nf1.format(s / 3600)} h`;
 const esc = x => x.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const fmtClock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
