@@ -24,6 +24,7 @@
   .stat small { display:block; color:var(--muted); font-size:12px; }
   .stat b { font-size:17px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   canvas { display:block; width:100%; height:38vh; min-height:200px; max-height:400px; }
+  #fabCv { height:58vh; min-height:340px; max-height:640px; }
   .wind { padding:10px 16px 0; }
   .wind .row { display:flex; justify-content:space-between; gap:8px; font-size:14px; color:var(--muted); }
   .wind { font-variant-numeric:tabular-nums; }
@@ -278,15 +279,22 @@
   </div>
   <canvas id="fabCv" aria-label="Fabrikhalle von oben"></canvas>
   <main>
-    <div class="info">🏭 <b>Deine Turbinenfabrik</b> – eigenes Kapital, läuft immer mit (auch im Windpark und offline). Drei Linien fertigen Bauteile aus zugekauftem Material, die Endmontage macht daraus Turbinen (3 Blätter + Turm + Gondel). Die langsamste Linie bestimmt das Tempo.</div>
+    <div class="info">🏭 <b>Deine Turbinenfabrik</b> – eigenes Kapital, läuft immer mit (auch im Windpark und offline). Drei Linien fertigen Bauteile aus zugekauftem Material, die Endmontage macht daraus Turbinen (3 Blätter + Turm + Gondel). Die langsamste Linie bestimmt das Tempo. <i>Tipp: Tippe auf Leute und Büros in der Halle!</i></div>
+    <div class="info" id="fEvent"></div>
     <div class="info" id="fMarket"></div>
     <button id="fSell" style="width:100%;margin-top:8px"></button>
     <h2>📦 Großauftrag</h2>
     <div class="info" id="fOrder"></div>
     <h2>Produktion</h2>
     <div id="fLines" style="display:flex;flex-direction:column;gap:10px"></div>
-    <h2>Ausbau &amp; Personal</h2>
+    <h2>🚀 Turbinenmodell</h2>
+    <div class="info" id="fModel"></div>
+    <h2>Ausbau</h2>
     <div id="fUps" style="display:flex;flex-direction:column;gap:10px"></div>
+    <h2>👔 Management &amp; Personal</h2>
+    <div id="fMgr" style="display:flex;flex-direction:column;gap:10px"></div>
+    <h2>📰 Flurfunk</h2>
+    <div class="info" id="fLog"></div>
     <h2>🔗 Verbindung zum Windpark</h2>
     <div class="info" id="fLink"></div>
   </main>
@@ -419,77 +427,131 @@ function openDoor(n) {
   toast(`🎄 Türchen ${n}: +${fmtMoney(g)}${n === 24 ? ' und 3 ⭐ Know-how – frohe Weihnachten!' : ''}`); ping(1318); confetti();
 }
 // ===== Turbinenfabrik: eigener Modus mit eigenem Kapital, läuft immer mit =====
+// Größenordnungen wie in echt: ~1 Mio. € je MW Verkaufspreis, Material ~2/3 davon (Blatt ~7 %, Turm ~13 %, Gondel ~32 %)
 const FLINES = {
-  blade:   { name: '🪶 Rotorblätter', rate: 0.3, mat: 40,  cost: 150, per: 3 },
-  tower:   { name: '🗼 Turmsegmente', rate: 0.1, mat: 60,  cost: 250, per: 1 },
-  nacelle: { name: '⚙️ Gondeln',      rate: 0.1, mat: 100, cost: 400, per: 1 },
-  asm:     { name: '🔩 Endmontage',   rate: 0.1, mat: 0,   cost: 600, per: 1 },
+  blade:   { name: '🪶 Rotorblätter', short: 'Blätter',  rate: 0.15, share: 0.07, cost: 3e6, per: 3, crew: 'Laminierer' },
+  tower:   { name: '🗼 Turmsegmente', short: 'Türme',    rate: 0.05, share: 0.13, cost: 5e6, per: 1, crew: 'Schweißer' },
+  nacelle: { name: '⚙️ Gondeln',      short: 'Gondeln',  rate: 0.05, share: 0.32, cost: 8e6, per: 1, crew: 'Mechatroniker' },
+  asm:     { name: '🔩 Endmontage',   short: 'Montage',  rate: 0.05, share: 0,    cost: 1e7, per: 1, crew: 'Monteure' },
 };
+const FMODELS = [ // Turbinenmodelle: größer = teurer verkauft, Material wächst mit
+  { name: 'WT-3', mw: 3, cost: 0 }, { name: 'WT-5', mw: 5, cost: 6e7 }, { name: 'WT-8', mw: 8, cost: 4e8 },
+  { name: 'WT-12', mw: 12, cost: 2.5e9 }, { name: 'WT-15', mw: 15, cost: 1.2e10 }, { name: 'WT-20 Offshore-Riese', mw: 20, cost: 6e10 },
+];
 const FUPS = {
-  lager: { name: '🏬 Lagerhalle', desc: l => `Platz für ${20 * (l + 2)} statt ${20 * (l + 1)} Turbinen und größere Teile-Puffer`, cost: l => Math.round(2000 * 2.2 ** l) },
-  mkt:   { name: '📣 Marketing', desc: () => '+15 % Verkaufspreis je Stufe', cost: l => Math.round(5000 * 2.5 ** l) },
-  svc:   { name: '🛠 Serviceabteilung', desc: () => 'Wartungsverträge zahlen +50 % je Stufe', cost: l => Math.round(8000 * 2.4 ** l) },
+  lager:   { name: '🏬 Lagerhalle',          max: 30, cost: l => 5e6 * 2.2 ** l,  desc: l => `Platz für ${10 * (l + 2)} statt ${10 * (l + 1)} Turbinen, größere Teile-Puffer` },
+  mkt:     { name: '📣 Marketing',           max: 20, cost: l => 1e7 * 2.4 ** l,  desc: () => '+10 % Verkaufspreis je Stufe' },
+  buy:     { name: '🤝 Lieferantenverträge', max: 10, cost: l => 1.2e7 * 2.5 ** l, desc: () => '−4 % Materialkosten je Stufe' },
+  auto:    { name: '🤖 Automatisierung',     max: 8,  cost: l => 1.5e7 * 2.6 ** l, desc: () => '+5 % Tempo und −10 % Personalkosten je Stufe' },
+  kantine: { name: '☕ Kantine & Kaffee',     max: 15, cost: l => 4e6 * 2.3 ** l,  desc: () => '+4 % Tempo je Stufe, zufriedene Leute (weniger Störungen)' },
+  safety:  { name: '🦺 Instandhaltung',      max: 4,  cost: l => 6e6 * 3 ** l,    desc: () => '−20 % Maschinenstörungen je Stufe' },
+  svc:     { name: '🛠 Serviceabteilung',    max: 30, cost: l => 8e6 * 2.2 ** l,  desc: () => 'Wartungsverträge zahlen +50 % je Stufe' },
 };
-const FUP_MAX = 30;
 const FMGR = {
-  sales: { name: '🤝 Vertriebsleiter', desc: 'Liefert Großaufträge und verkauft, sobald die Nachfrage hoch ist (ab 110 %) oder das Lager fast voll ist', cost: 10000 },
-  pm:    { name: '👷 Produktionsleiter', desc: 'Baut automatisch die Engpass-Linie aus (behält 50 % Reserve)', cost: 25000 },
+  sales: { name: '🤝 Vertriebsleiter', who: 'Herr Krämer',  desc: 'Liefert Großaufträge und verkauft, sobald die Nachfrage hoch ist (ab 105 %) oder das Lager fast voll ist', cost: 2e7 },
+  pm:    { name: '👷 Produktionsleiter', who: 'Herr Bolte', desc: 'Baut automatisch die Engpass-Linie aus (behält 50 % Reserve)', cost: 5e7 },
+  werk:  { name: '🧑‍💼 Werksleiterin', who: 'Frau Yilmaz',  desc: 'Lässt Störungen sofort reparieren und kauft Ausbauten und neue Modelle (behält 50 % Reserve)', cost: 8e7 },
 };
-const FAB_PRICE = 600, FAB_SVC = 0.2, FAB_BASE = 3; // Grundpreis je Turbine, Wartungsvertrag €/s je verkaufter Turbine, Ersatzteilverkauf €/s (verhindert Sackgasse ohne Geld)
-const freshFab = (now = Date.now()) => ({ money: 2000, lines: { blade: 1, tower: 1, nacelle: 1, asm: 1 }, parts: { blade: 0, tower: 0, nacelle: 0 },
-  stock: 0, lager: 0, mkt: 0, svc: 0, sales: 0, pm: 0, sold: 0, earned: 0, order: null, nextOrderAt: now + 120000 });
-const fRate = k => FLINES[k].rate * S.fab.lines[k] * 2 ** Math.floor(S.fab.lines[k] / 10); // alle 10 Stufen doppelt so schnell
-const fCap = () => 20 * (S.fab.lager + 1);
-const fBuf = k => FLINES[k].per * 5 * (S.fab.lager + 1); // kleine Teile-Puffer: sonst hortet die erste Linie das ganze Geld
-const fUpCost = k => Math.round(FLINES[k].cost * 1.2 ** (S.fab.lines[k] - 1));
-const demand = (now = Date.now()) => 1 + 0.3 * Math.sin(now / 240000 * 2 * Math.PI) + 0.1 * Math.sin(now / 57000 * 2 * Math.PI); // 60–140 %
-const fPrice = (now = Date.now()) => FAB_PRICE * (1 + 0.15 * S.fab.mkt) * demand(now) * (1 + 0.01 * S.prestige);
-const fSvc = () => S.fab.sold * FAB_SVC * (1 + 0.5 * S.fab.svc);
+const FEVENTS = {
+  stoer: { label: '🔥 Maschinenstörung', dur: 90 },
+  vip:   { label: '🤵 Großkunde besichtigt das Werk: +25 % Verkaufspreis', dur: 120 },
+  stahl: { label: '📈 Stahlpreis-Schock: Material +40 %', dur: 120 },
+};
+const FAB_SVC = 1.5, FAB_BASE = 20000, FAB_WAGE = 500; // Wartungsvertrag €/s je MW, Ersatzteilverkauf €/s (verhindert Sackgasse), Lohn €/s je Mitarbeiter
+const freshFab = (now = Date.now()) => ({ money: 1.5e7, lines: { blade: 1, tower: 1, nacelle: 1, asm: 1 }, parts: { blade: 0, tower: 0, nacelle: 0 },
+  stock: 0, model: 0, lager: 0, mkt: 0, svc: 0, buy: 0, auto: 0, kantine: 0, safety: 0, sales: 0, pm: 0, werk: 0, sold: 0, soldMW: 0, earned: 0,
+  order: null, nextOrderAt: now + 120000, ev: null, nextEvAt: now + 90000 });
+const fModel = () => FMODELS[S.fab.model];
+const fEv = (type, now = Date.now()) => S.fab.ev?.type === type && now < S.fab.ev.until;
+const fSpeed = () => (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto);
+const fLineRate = k => FLINES[k].rate * S.fab.lines[k] * fSpeed() / FLINES[k].per; // in Turbinen-Sätzen je Sekunde
+const fRate = k => fEv('stoer') && S.fab.ev.line === k ? 0 : FLINES[k].rate * S.fab.lines[k] * fSpeed();
+const fCap = () => 10 * (S.fab.lager + 1);
+const fBuf = k => FLINES[k].per * 3 * (S.fab.lager + 1); // kleine Teile-Puffer: sonst hortet die erste Linie das ganze Geld
+const fUpCost = k => Math.round(FLINES[k].cost * 1.4 ** (S.fab.lines[k] - 1));
+const fBase = () => fModel().mw * 1e6;
+const fMat = k => fBase() * FLINES[k].share * (1 - 0.04 * S.fab.buy) * (fEv('stahl') ? 1.4 : 1);
+const demand = (now = Date.now()) => 1 + 0.15 * Math.sin(now / 240000 * 2 * Math.PI) + 0.05 * Math.sin(now / 57000 * 2 * Math.PI); // 80–120 %
+const fPrice = (now = Date.now()) => fBase() * (1 + 0.1 * S.fab.mkt) * demand(now) * (1 + 0.01 * S.prestige) * (fEv('vip', now) ? 1.25 : 1);
+const fSvc = () => S.fab.soldMW * FAB_SVC * (1 + 0.5 * S.fab.svc);
+const fStaff = () => Object.values(S.fab.lines).reduce((a, l) => a + 3 * l, 0) + 4 + Object.keys(FMGR).filter(k => S.fab[k]).length;
+const fWages = () => fStaff() * FAB_WAGE * (1 - 0.1 * S.fab.auto);
 const fabRabatt = () => Math.min(0.25, Math.floor(S.fab.sold / 50) * 0.01); // Windpark: −1 % Turbinenpreis je 50 verkaufte, max. −25 %
-const fTurbRate = () => Math.min(...Object.keys(FLINES).map(k => fRate(k) / FLINES[k].per));
-const fBottleneck = () => Object.keys(FLINES).reduce((a, k) => fRate(k) / FLINES[k].per < fRate(a) / FLINES[a].per ? k : a);
+const fTurbRate = () => Math.min(...Object.keys(FLINES).map(fLineRate));
+const fBottleneck = () => Object.keys(FLINES).reduce((a, k) => fLineRate(k) < fLineRate(a) ? k : a);
+const fRepairCost = () => Math.round(fUpCost(S.fab.ev.line) * 0.05);
+const fabLog = []; // was in der Fabrik passiert (Dialoge, Verkäufe) – nur im Speicher
+function fNote(msg) { fabLog.unshift(msg); fabLog.length = Math.min(fabLog.length, 6); }
 function fEarn(g) { S.fab.money += g; S.fab.earned += g; }
+function fSold(n) { S.fab.sold += n; S.fab.soldMW += n * fModel().mw; }
 function fSell(quiet) {
   const f = S.fab, n = Math.floor(f.stock), p = fPrice();
   if (n < 1) return;
-  f.stock -= n; f.sold += n; fEarn(n * p);
-  if (!quiet) { toast(`🏭 ${nf0.format(n)} Turbinen verkauft: +${fmtMoney(n * p)}`); ping(784); }
+  f.stock -= n; fSold(n); fEarn(n * p);
+  if (!quiet) { toast(`🏭 ${nf0.format(n)} × ${fModel().name} verkauft: +${fmtMoney(n * p)}`); ping(784); }
 }
 function fDeliver(quiet) {
   const f = S.fab, o = f.order;
   if (!o || f.stock < o.need) return;
-  f.stock -= o.need; f.sold += o.need; fEarn(o.reward); f.order = null;
+  f.stock -= o.need; fSold(o.need); fEarn(o.reward); f.order = null;
   const msg = `📦 Großauftrag geliefert: ${o.need} Turbinen für ${fmtMoney(o.reward)}`;
-  if (quiet) logMsg(msg); else { toast(msg); ping(1046); confetti(); }
+  fNote(msg); if (quiet) logMsg(msg); else { toast(msg); ping(1046); confetti(); }
 }
+function fRepair(quiet) {
+  const f = S.fab;
+  if (!fEv('stoer') || f.money < fRepairCost()) return false;
+  f.money -= fRepairCost(); fNote(`🔧 ${FLINES[f.ev.line].short}-Linie repariert`); f.ev = null;
+  if (!quiet) ping(988);
+  return true;
+}
+function fBuyUp(k) { const f = S.fab, c = Math.round(FUPS[k].cost(f[k])); if (f[k] >= FUPS[k].max || f.money < c) return false; f.money -= c; f[k]++; return true; }
+function fBuyModel() { const f = S.fab, m = FMODELS[f.model + 1]; if (!m || f.money < m.cost || f.stock >= 1) return false; f.money -= m.cost; f.model++; return true; } // Lager muss leer sein: Umstellung der Produktion
 function stepFab(dt, now, quiet) { // in Unterschritte teilen, damit das Lager zwischen Montage und Verkauf nicht überläuft (lange Offline-Schritte)
-  const n = Math.min(200, Math.max(1, Math.ceil(fRate('asm') * dt / (fCap() * 0.25))));
+  const n = Math.min(200, Math.max(1, Math.ceil(fRate('asm') * dt / (fCap() * 0.25)), Math.ceil(dt / 30)));
   for (let i = 1; i <= n; i++) fabTick(dt / n, now - (n - i) * dt / n * 1000, quiet);
 }
 function fabTick(dt, now, quiet) {
   const f = S.fab;
-  const want = Math.max(0, Math.min(fRate('asm') * dt, fCap() - f.stock)); // was die Montage in diesem Schritt verbauen kann (große Offline-Schritte!)
+  const want = Math.max(0, Math.min(fRate('asm') * dt, fCap() - f.stock)); // was die Montage in diesem Schritt verbauen kann
   for (const k of ['blade', 'tower', 'nacelle']) { // Material wird beim Fertigen bezahlt; voller Puffer -> Linie wartet
-    const n = Math.min(fRate(k) * dt, Math.max(0, fBuf(k) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / FLINES[k].mat);
-    f.money -= n * FLINES[k].mat; f.parts[k] += n;
+    const n = Math.min(fRate(k) * dt, Math.max(0, fBuf(k) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / fMat(k));
+    f.money -= n * fMat(k); f.parts[k] += n;
   }
   const a = Math.max(0, Math.min(fRate('asm') * dt, f.parts.blade / 3, f.parts.tower, f.parts.nacelle, fCap() - f.stock));
   f.parts.blade -= 3 * a; f.parts.tower -= a; f.parts.nacelle -= a; f.stock += a;
+  f.money -= Math.min(Math.max(0, f.money), fWages() * dt * (fRate('asm') > 0 ? a / (fRate('asm') * dt) : 0)); // Kurzarbeit: Löhne nur, soweit die Montage läuft -> kein Minus, keine Sackgasse
   fEarn((fSvc() + FAB_BASE) * dt);
-  if (f.order && now > f.order.until) f.order = null;
-  if (now >= f.nextOrderAt) { // alle 8 min ein Großauftrag: 60 % über Grundpreis, 5 min Zeit
-    const need = Math.min(fCap(), Math.max(5, Math.round(fTurbRate() * 240 * rand(0.6, 1))));
-    f.order ??= { need, reward: Math.round(need * FAB_PRICE * (1 + 0.15 * f.mkt) * 1.6), until: now + 300000 };
+  if (f.order && now > f.order.until) { fNote(`❌ Großauftrag verpasst`); f.order = null; }
+  if (now >= f.nextOrderAt) { // alle 8 min ein Großauftrag: 35 % über Listenpreis, 5 min Zeit
+    const need = Math.min(fCap(), Math.max(3, Math.round(fTurbRate() * 240 * rand(0.6, 1))));
+    if (!f.order) { f.order = { need, reward: Math.round(need * fBase() * (1 + 0.1 * f.mkt) * 1.35), until: now + 300000 }; fNote(`📦 Neuer Großauftrag: ${need} Turbinen`); }
     f.nextOrderAt = now + 480000;
   }
-  if (f.sales === 1) { fDeliver(quiet); if (demand(now) >= 1.1 || f.stock >= fCap() * 0.9) fSell(true); }
+  if (f.ev && now >= f.ev.until) { if (f.ev.type === 'stoer') fNote(`🔧 Störung behoben`); f.ev = null; }
+  if (!f.ev && now >= f.nextEvAt) {
+    const r = Math.random(), pStoer = 0.5 * (1 - 0.2 * f.safety) * (1 - 0.02 * f.kantine);
+    const type = r < pStoer ? 'stoer' : r < pStoer + 0.25 ? 'vip' : 'stahl';
+    f.ev = { type, until: now + FEVENTS[type].dur * 1000, line: type === 'stoer' ? pickOne(Object.keys(FLINES)) : null };
+    fNote(type === 'stoer' ? `🔥 Störung an der ${FLINES[f.ev.line].short}-Linie!` : FEVENTS[type].label);
+    f.nextEvAt = now + rand(90, 200) * 1000;
+  }
+  if (f.werk === 1 && fEv('stoer', now)) fRepair(true);
+  if (f.sales === 1) { fDeliver(quiet); if (demand(now) >= 1.05 || fEv('vip', now) || f.stock >= fCap() * 0.9) fSell(true); }
   if (f.pm === 1) { const k = fBottleneck(), c = fUpCost(k);
-    if (f.money >= c * 2) { f.money -= c; f.lines[k]++; if (!quiet) logMsg(`🏭 Produktionsleiter: ${FLINES[k].name} auf Stufe ${f.lines[k]}`); } }
+    if (f.money >= c * 2) { f.money -= c; f.lines[k]++; fNote(`👷 Bolte: ${FLINES[k].short}-Linie auf Stufe ${f.lines[k]}`); } }
+  if (f.werk === 1) { // günstigsten Ausbau oder das nächste Modell, wenn es sich in ~10 min Produktion bezahlt macht
+    const m = FMODELS[f.model + 1];
+    if (m && f.money >= m.cost * 2 && f.stock < 1) { fBuyModel(); fNote(`🧑‍💼 Yilmaz: Produktion auf ${m.name} umgestellt`); }
+    else { const k = Object.keys(FUPS).filter(k => f[k] < FUPS[k].max).sort((a, b) => FUPS[a].cost(f[a]) - FUPS[b].cost(f[b]))[0];
+      if (k && f.money >= FUPS[k].cost(f[k]) * 2) { fBuyUp(k); fNote(`🧑‍💼 Yilmaz: ${FUPS[k].name} Stufe ${f[k]}`); } }
+  }
 }
-const fabOk = f => fin(f, ['money', 'stock', 'sold', 'earned', 'nextOrderAt']) && f.stock >= 0 && f.sold >= 0
+const fabOk = f => fin(f, ['money', 'stock', 'sold', 'soldMW', 'earned', 'nextOrderAt', 'nextEvAt']) && f.stock >= 0 && f.sold >= 0 && lvlOk(f.model, FMODELS)
   && !!f.lines && Object.keys(FLINES).every(k => Number.isInteger(f.lines[k]) && f.lines[k] >= 1 && f.lines[k] <= 1000)
-  && fin(f.parts, ['blade', 'tower', 'nacelle']) && Object.keys(FUPS).every(k => lvlMax(f[k], FUP_MAX)) && Object.keys(FMGR).every(k => [0, 1, 2].includes(f[k]))
-  && (f.order === null || fin(f.order, ['need', 'reward', 'until']));
+  && fin(f.parts, ['blade', 'tower', 'nacelle']) && Object.keys(FUPS).every(k => lvlMax(f[k], FUPS[k].max)) && Object.keys(FMGR).every(k => [0, 1, 2].includes(f[k]))
+  && (f.order === null || fin(f.order, ['need', 'reward', 'until']))
+  && (f.ev === null || (Object.hasOwn(FEVENTS, f.ev.type) && Number.isFinite(f.ev.until) && (f.ev.line === null || Object.hasOwn(FLINES, f.ev.line))));
+
 // Lackierungen (nur Optik)
 const SKINS = {
   classic: { name: '⚪ Klassisch', ok: () => true },
@@ -500,13 +562,15 @@ const SKINS = {
   matter:  { name: '🌌 Dunkle Materie', ok: () => res('world'), lock: 'nach der Klimaneutralen Welt' },
 };
 // Erfundene Konkurrenz; Firmenwert wächst mit der Spielzeit (Potenz, nicht exponentiell)
+// Etablierte Konkurrenz: Größe passt zum Profil, Große wachsen etwas langsamer -> Reihenfolge bleibt glaubwürdig, Kurse schwanken leicht
 const RIVALS = [
-  { name: '🇩🇪 Küstenkraft GmbH',    base: 3e4, T: 900, e: 1.8 },
-  { name: '🇪🇸 Brisa Renovables',    base: 2e4, T: 600, e: 2.2 },
-  { name: '🇺🇸 Prairie Power Inc.',  base: 1e4, T: 400, e: 2.5 },
-  { name: '🇳🇴 Nordlys Energi',      base: 5e3, T: 300, e: 2.8 },
-  { name: '🇹🇼 Typhoon Wind Co.',    base: 1e3, T: 200, e: 3.1 },
-];                                // Bürgerbeteiligung: 10 % der Erlöse an die Anwohner       // einmalige Upgrades (Stufe 0/1)               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
+  { name: '🇳🇴 Nordlys Energi',      base: 8e7, e: 1.7,  desc: 'Staatlicher Energiekonzern' },
+  { name: '🇺🇸 Prairie Power Inc.',  base: 2e7, e: 1.75, desc: 'Börsennotiert, Onshore in den USA' },
+  { name: '🇪🇸 Brisa Renovables',    base: 5e6, e: 1.8,  desc: 'Mittelständler aus Spanien' },
+  { name: '🇹🇼 Typhoon Wind Co.',    base: 1e6, e: 1.85, desc: 'Junges Offshore-Startup' },
+  { name: '🇩🇪 Küstenkraft GmbH',    base: 2e5, e: 1.9,  desc: 'Regionaler Betreiber an der Nordsee' },
+];
+const RIVAL_T = 1800;                                // Bürgerbeteiligung: 10 % der Erlöse an die Anwohner       // einmalige Upgrades (Stufe 0/1)               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
 const MGR = {
   build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Speicher, Elektrolyseure (mit H₂-Händler), Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
   trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch in Paketen ab 100 kg, sobald der Preis über 3 €/kg liegt', cost: 30000 },
@@ -657,9 +721,10 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false });
-const fresh = (now = Date.now()) => ({ v: 20, fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 21, fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
+let fabMigrated = false;
 function migrate(s) {
   if (s?.v === 1 && Number.isInteger(s.turbines) && s.turbines >= 1)
     s = { ...s, v: 2, turbines: Array.from({ length: s.turbines }, newTurbine), rotor: 0, gen: 0, windTarget: s.wind, nextTargetAt: 0, event: null, nextEventAt: s.last + 120000 };
@@ -694,6 +759,10 @@ function migrate(s) {
   if (s?.v === 17) s = { ...s, v: 18, kh: s.prestige, perk: {}, autoOn: false, ppa: null }; // bisherige Bonuspunkte zählen als Know-how
   if (s?.v === 18) s = { ...s, v: 19, advent: { y: 0, open: [] } };
   if (s?.v === 19) s = { ...s, v: 20, fab: freshFab() };
+  if (s?.v === 20) { // neue Fabrik-Wirtschaft in echten Größenordnungen: Werk startet neu, verkaufte Turbinen (Werksrabatt) bleiben
+    const sold = Math.min(Math.floor(s.fab?.sold) || 0, 1250);
+    s = { ...s, v: 21, fab: { ...freshFab(), sold, soldMW: sold * 3 } }; fabMigrated = true;
+  }
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -711,7 +780,7 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 20 && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 21 && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
   && (s.ppa === null || (fin(s.ppa, ['f', 'until']) && s.ppa.f > 0 && s.ppa.f < 2 && typeof s.ppa.name === 'string' && PPA_KINDS.some(k => k[0] === s.ppa.name))) && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
@@ -765,12 +834,14 @@ console.assert(seasonOf('cux', 0) === SEASONS[0] && seasonOf('bass', 0) === SEAS
   { const m = migrate({ ...fresh(), v: 13, blitz: undefined, skin: undefined, research: { done: { pitch: true }, cur: { id: 'island', until: 5 } } });
     console.assert(valid(m) && m.research.mcur.id === 'island' && m.research.cur === null && m.skin === 'classic' && !valid({ ...fresh(), skin: '<x>' })
       && !valid({ ...fresh(), research: { done: {}, cur: { id: 'island', until: 1 }, mcur: null } }), 'Migration v14'); }
+  { const m = migrate({ ...fresh(), v: 20, fab: { sold: 5000 } }); console.assert(valid(m) && m.fab.sold === 1250 && m.fab.money === 1.5e7, 'Migration v21'); }
   console.assert(valid(migrate({ ...fresh(), v: 14, run: undefined })) && !valid({ ...fresh(), run: { evil: true } }), 'Migration v15');
   console.assert(parseSave(JSON.stringify({ ...fresh(), stocks: { ...newStocks(), vers: { ...newStocks().vers, n: 0, cost: -1.4551915228366852e-11 } } }))?.stocks.vers.cost === 0, 'Rundungsrest Aktien');
   console.assert(!valid({ ...fresh(), view: 'bass' }) && !valid({ ...fresh(), offers: [{ city: '<img>', need: 1, dur: 1, reward: 1 }] }), 'Validierung');
 }
 
 let S = load();
+if (fabMigrated) setTimeout(() => toast('🏭 Deine Fabrik wurde modernisiert: echte Preise (Millionen je Turbine), neue Ausbauten, Modelle und eine Werksleiterin. Der Werksrabatt bleibt!'), 2500);
 let sel = S.view;      // auf der Weltkarte ausgewählter Standort
 const flow = {};       // letzte Energieflüsse je Park, nur für die Anzeige
 
@@ -1445,7 +1516,9 @@ $('fabMode').addEventListener('click', act(e => {
   const [what, k] = b.dataset.f.split(':');
   if (what === 'deliver') fDeliver(false);
   else if (what === 'line' && f.money >= fUpCost(k)) { f.money -= fUpCost(k); f.lines[k]++; ping(988); }
-  else if (what === 'up' && f[k] < FUP_MAX && f.money >= FUPS[k].cost(f[k])) { f.money -= FUPS[k].cost(f[k]); f[k]++; ping(988); }
+  else if (what === 'up' && fBuyUp(k)) ping(988);
+  else if (what === 'model' && fBuyModel()) { ping(1318); confetti(); toast(`🚀 Produktion läuft jetzt auf ${fModel().name} (${fModel().mw} MW)`); }
+  else if (what === 'repair') fRepair(false);
   else if (what === 'mgr') { if (f[k]) f[k] = f[k] === 1 ? 2 : 1; else if (f.money >= FMGR[k].cost) { f.money -= FMGR[k].cost; f[k] = 1; ping(1046); } }
 }));
 $('export').addEventListener('click', () => {
@@ -1723,24 +1796,34 @@ function renderGoals() {
 }
 let fabView = false;
 function renderFab() {
-  const f = S.fab, now = Date.now(), d = demand(now), bn = fBottleneck(), price = fPrice(now);
+  const f = S.fab, now = Date.now(), d = demand(now), bn = fBottleneck(), price = fPrice(now), m = fModel(), nx = FMODELS[f.model + 1];
   $('title').textContent = '🏭 Turbinenfabrik';
   $('fMoney').textContent = fmtMoney(f.money);
-  $('fIncome').textContent = `${nf1.format(fSvc() + FAB_BASE + fTurbRate() * price)} €/s`;
+  const net = fSvc() + FAB_BASE + fTurbRate() * (price - Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k].per, 0)) - fWages();
+  $('fIncome').textContent = `${net < 0 ? '−' : ''}${fmtMoney(Math.abs(net))}/s`;
   $('fStock').textContent = `${nf0.format(Math.floor(f.stock))}/${fCap()}`;
-  setHtml($('fMarket'), `📈 <b>Markt:</b> Nachfrage <b class="${d >= 1 ? 'good' : 'bad'}">${pct(d)}</b> ${demand(now + 15000) > d ? '↑' : '↓'} · Preis je Turbine <b>${fmtMoney(price)}</b><br>
-    🛠 <b>Wartungsverträge:</b> ${nf0.format(f.sold)} verkaufte Turbinen zahlen dauerhaft <b>${nf1.format(fSvc())} €/s</b> · Ersatzteile ${FAB_BASE} €/s`);
+  const ev = f.ev && now < f.ev.until ? f.ev : null;
+  $('fEvent').hidden = !ev;
+  if (ev) setHtml($('fEvent'), ev.type === 'stoer' ? `<b class="bad">🔥 Störung an der ${FLINES[ev.line].short}-Linie!</b> Die Linie steht still (behebt sich nach ${fmtClock((ev.until - now) / 1000)} min von selbst).
+    <button data-f="repair" style="width:100%;margin-top:8px"${f.money < fRepairCost() ? ' disabled' : ''}>🔧 Techniker rufen (${fmtMoney(fRepairCost())})</button>`
+    : `<b>${FEVENTS[ev.type].label}</b> · noch ${fmtClock((ev.until - now) / 1000)} min`);
+  setHtml($('fMarket'), `📈 <b>Markt:</b> Nachfrage <b class="${d >= 1 ? 'good' : 'bad'}">${pct(d)}</b> ${demand(now + 15000) > d ? '↑' : '↓'} · Preis je ${m.name} <b>${fmtMoney(price)}</b><br>
+    🧾 Material je Turbine ${fmtMoney(Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k].per, 0))} · 👷 ${fStaff()} Leute kosten ${fmtMoney(fWages())}/s (steht die Montage, gibt's Kurzarbeit)<br>
+    🛠 <b>Wartungsverträge:</b> ${nf0.format(f.soldMW)} MW verkauft zahlen <b>${fmtMoney(fSvc())}/s</b> · Ersatzteilverkauf ${fmtMoney(FAB_BASE)}/s`);
   $('fSell').textContent = `💰 Alle verkaufen (${nf0.format(Math.floor(f.stock))} × ${fmtMoney(price)})`; $('fSell').disabled = f.stock < 1;
-  setHtml($('fOrder'), f.order ? `<b>${f.order.need} Turbinen</b> für <b>${fmtMoney(f.order.reward)}</b> (60 % über Grundpreis) · noch ${fmtClock(Math.max(0, (f.order.until - now) / 1000))} min
+  setHtml($('fOrder'), f.order ? `<b>${f.order.need} Turbinen</b> für <b>${fmtMoney(f.order.reward)}</b> (35 % über Listenpreis) · noch ${fmtClock(Math.max(0, (f.order.until - now) / 1000))} min
     <button data-f="deliver" style="width:100%;margin-top:8px"${f.stock < f.order.need ? ' disabled' : ''}>Liefern (${nf0.format(Math.floor(f.stock))}/${f.order.need} im Lager)</button>`
     : `Gerade kein Auftrag. Nächster in ${fmtClock(Math.max(0, (f.nextOrderAt - now) / 1000))} min.`);
-  setHtml($('fLines'), Object.entries(FLINES).map(([k, d]) => `<div class="res"><span><b>${d.name}</b> · Stufe ${f.lines[k]}${k === bn ? ' <b class="bad">⚠ Engpass</b>' : ''}<br>
-    ${nfMax1.format(fRate(k) * 60)}/min${k === 'asm' ? '' : ` · Puffer ${nf0.format(Math.floor(f.parts[k]))}/${fBuf(k)} · Material ${fmtMoney(d.mat)}/Stück`}${f.lines[k] % 10 === 9 ? '<br>⏩ nächste Stufe: doppeltes Tempo' : ''}</span>
+  setHtml($('fLines'), Object.entries(FLINES).map(([k, l]) => `<div class="res"><span><b>${l.name}</b> · Stufe ${f.lines[k]}${k === bn ? ' <b class="bad">⚠ Engpass</b>' : ''}${ev?.type === 'stoer' && ev.line === k ? ' <b class="bad">🔥 steht</b>' : ''}<br>
+    ${nf0.format(fRate(k) * 3600)}/h · ${3 * f.lines[k]} ${l.crew}${k === 'asm' ? '' : ` · Puffer ${nf0.format(Math.floor(f.parts[k]))}/${fBuf(k)} · ${fmtMoney(fMat(k))}/Stück`}</span>
     <button data-f="line:${k}"${f.money < fUpCost(k) ? ' disabled' : ''}>${fmtMoney(fUpCost(k))}</button></div>`).join(''));
-  setHtml($('fUps'), Object.entries(FUPS).map(([k, u]) => `<div class="res"><span><b>${u.name}</b> · Stufe ${f[k]}<br>${f[k] < FUP_MAX ? u.desc(f[k]) : 'Maximal ausgebaut'}</span>
-    <button data-f="up:${k}"${f[k] >= FUP_MAX || f.money < u.cost(f[k]) ? ' disabled' : ''}>${f[k] < FUP_MAX ? fmtMoney(u.cost(f[k])) : '✓'}</button></div>`).join('')
-    + Object.entries(FMGR).map(([k, m]) => `<div class="res"><span><b>${m.name}</b>${f[k] ? `: ${f[k] === 1 ? 'AN' : 'PAUSIERT'}` : ''}<br>${m.desc}</span>
-    <button data-f="mgr:${k}"${!f[k] && f.money < m.cost ? ' disabled' : ''}>${f[k] ? (f[k] === 1 ? 'Pause' : 'Weiter') : fmtMoney(m.cost)}</button></div>`).join(''));
+  setHtml($('fModel'), `Aktuell: <b>${m.name}</b> (${m.mw} MW, Listenpreis ${fmtMoney(fBase())})${nx ? `<br>Nächstes: <b>${nx.name}</b> (${nx.mw} MW) – Verkaufspreis und Material ×${nfMax1.format(nx.mw / m.mw)}, Wartungsverträge zählen je MW
+    <button data-f="model" style="width:100%;margin-top:8px"${f.money < nx.cost || f.stock >= 1 ? ' disabled' : ''}>${f.stock >= 1 ? 'Erst das Lager leeren' : `Entwickeln (${fmtMoney(nx.cost)})`}</button>` : '<br>🏆 Größtes Modell in Serie!'}`);
+  setHtml($('fUps'), Object.entries(FUPS).map(([k, u]) => `<div class="res"><span><b>${u.name}</b> · Stufe ${f[k]}/${u.max}<br>${f[k] < u.max ? u.desc(f[k]) : 'Maximal ausgebaut'}</span>
+    <button data-f="up:${k}"${f[k] >= u.max || f.money < u.cost(f[k]) ? ' disabled' : ''}>${f[k] < u.max ? fmtMoney(u.cost(f[k])) : '✓'}</button></div>`).join(''));
+  setHtml($('fMgr'), Object.entries(FMGR).map(([k, g]) => `<div class="res"><span><b>${g.name}</b> ${g.who}${f[k] ? `: ${f[k] === 1 ? 'AN' : 'PAUSIERT'}` : ''}<br>${g.desc}</span>
+    <button data-f="mgr:${k}"${!f[k] && f.money < g.cost ? ' disabled' : ''}>${f[k] ? (f[k] === 1 ? 'Pause' : 'Weiter') : fmtMoney(g.cost)}</button></div>`).join(''));
+  setHtml($('fLog'), fabLog.length ? fabLog.map(x => esc(x)).join('<br>') : 'Noch ist es ruhig in der Halle …');
   setHtml($('fLink'), `🏭 → 🌬 <b>Werksrabatt:</b> je 50 verkaufte Turbinen werden deine Windpark-Turbinen 1 % billiger – jetzt <b>−${pct(fabRabatt())}</b> (max. −25 %)<br>
     🌬 → 🏭 <b>Markenbonus:</b> jeder Windpark-Bonuspunkt hebt den Verkaufspreis um 1 % – jetzt <b>+${pct(0.01 * S.prestige)}</b>`);
 }
@@ -1909,14 +1992,14 @@ function renderQuests() {
   });
 }
 const companyValue = () => S.money - S.debt + Object.values(S.stocks).reduce((a, x) => a + x.n * x.p, 0) + nameplate() * 20000;
-const rivalValue = r => r.base * (1 + S.stats.time / r.T) ** r.e;
+const rivalValue = r => { const i = RIVALS.indexOf(r); return r.base * (1 + S.stats.time / RIVAL_T) ** r.e * (1 + 0.05 * Math.sin(Date.now() / 97000 + i * 2.1)); };
 const rankOf = () => 1 + RIVALS.filter(r => rivalValue(r) > companyValue()).length;
 let mwSmooth = 0;
 const setText = (el, txt) => { if (el.textContent !== txt) el.textContent = txt; };
 function renderInfo() {
-  const rows = [...RIVALS.map(r => ({ name: r.name, v: rivalValue(r) })), { name: '⭐ Deine Firma', v: companyValue(), me: true }].sort((a, b) => b.v - a.v);
-  setHtml($('rank'), `<table>${rows.map((r, i) => `<tr${r.me ? ' class="me"' : ''}><td>${i + 1}. ${r.name}</td><td>${fmtMoney(r.v)}</td></tr>`).join('')}</table>
-    <small>Firmenwert = Kapital − Kredit + Depot + 20.000 € je MW Nennleistung. Die Konkurrenz wächst mit der Spielzeit.</small>`);
+  const rows = [...RIVALS.map(r => ({ name: r.name, desc: r.desc, v: rivalValue(r) })), { name: '⭐ Deine Firma', v: companyValue(), me: true }].sort((a, b) => b.v - a.v);
+  setHtml($('rank'), `<table>${rows.map((r, i) => `<tr${r.me ? ' class="me"' : ''}><td>${i + 1}. ${r.name}${r.desc ? `<br><small>${r.desc}</small>` : ''}</td><td>${fmtMoney(r.v)}</td></tr>`).join('')}</table>
+    <small>Firmenwert = Kapital − Kredit + Depot + 20.000 € je MW Nennleistung. Die Konkurrenz wächst mit der Spielzeit und schwankt wie an der Börse – als Startup fängst du ganz unten an.</small>`);
   // nur Zahlen tauschen statt das Feld neu aufzubauen (Safari flackert sonst bei den Emojis); Haushalte geglättet, 3 Stellen
   const mwNow = Object.keys(S.sites).reduce((a, k) => a + (flow[k]?.prod || 0), 0);
   mwSmooth += (mwNow - mwSmooth) * (mwSmooth ? 0.05 : 1);
@@ -1963,127 +2046,456 @@ function fresize() {
   FW = r.width; FH = r.height; fcv.width = Math.round(FW * dpr); fcv.height = Math.round(FH * dpr);
   fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
-// ===== Fabrik aus der Vogelperspektive (nur Anzeige) =====
-const fab = { phase: { blade: 0, tower: 0, nacelle: 0 }, arm: 0, crane: 0, trucks: [], lastStock: null, nextMat: 0, sparks: [] };
-const LANES = [['blade', 0.2], ['tower', 0.42], ['nacelle', 0.64]];
+// ===== Fabrik aus der Vogelperspektive (nur Anzeige): Hallen, Büros, Leute =====
+// Gezeichnet in einer virtuellen 400×520-Fläche, die auf die Leinwand skaliert wird
+const VW = 400, VH = 520, LANES = [['blade', 172], ['tower', 240], ['nacelle', 308]];
+const OFFICES = [
+  { k: 'chef',  x: 6,   w: 80, floor: '#6b4f36', label: '👔 Chef',          who: 'Chef Brandt' },
+  { k: 'sales', x: 88,  w: 72, floor: '#38485f', label: '🤝 Vertrieb',      who: 'Herr Krämer' },
+  { k: 'pm',    x: 162, w: 72, floor: '#3c5646', label: '👷 Produktion',    who: 'Herr Bolte' },
+  { k: 'werk',  x: 236, w: 72, floor: '#573f56', label: '🧑‍💼 Werksleitung', who: 'Frau Yilmaz' },
+];
+const KANTINE = { x: 310, w: 84 }, HALL_Y = 130, WALL_Y = 404, AISLE_L = 57, AISLE_R = 256, WALK_Y = 352, CORR_Y = 113;
+const WORKERS = ['Kevin', 'Jens', 'Ayşe', 'Olga', 'Dieter', 'Marco', 'Svenja', 'Piotr', 'Lena', 'Uwe', 'Mehmet', 'Bärbel'];
+const SHIRTS = ['#e8742c', '#2f6fb3', '#e8742c', '#3b8f5a', '#2f6fb3', '#b33b3b'];
+const fab = { crane: 0, trucks: [], lastStock: null, nextMat: 0, sparks: [], puffs: [], wet: [], beltPh: { blade: 0, tower: 0, nacelle: 0, asm: 0 },
+  cleaner: null, smokers: null, forks: null, vip: null, scene: null, nextScene: Date.now() + 8000, says: new Map(), ox: 0, oy: 0, k: 1, hits: [] };
+const fHired = k => k === 'chef' || !!S.fab[k];
+const fOffice = k => OFFICES.find(o => o.k === k);
 function fRunning(k) {
   const f = S.fab;
+  if (fEv('stoer') && f.ev.line === k) return false;
   if (k === 'asm') return f.parts.blade >= 3 && f.parts.tower >= 1 && f.parts.nacelle >= 1 && f.stock < fCap() - 0.01;
-  return f.parts[k] < fBuf(k) - 0.01 && f.money >= FLINES[k].mat;
+  return f.parts[k] < fBuf(k) + 0.5 && f.money >= fMat(k);
 }
-function fItem(c, k, x, y, s) { // Bauteil von oben
+// Wegfindung light: Leute laufen über feste Gänge (Wegpunkte), nie über die Bänder
+function fWalk(a, dt) {
+  const p = a.path[0]; if (!p) return true;
+  const dx = p[0] - a.x, dy = p[1] - a.y, d = Math.hypot(dx, dy), s = (a.speed || 22) * dt;
+  if (d > 0.01) a.dir = Math.atan2(dy, dx);
+  if (d <= s) { a.x = p[0]; a.y = p[1]; a.path.shift(); } else { a.x += dx / d * s; a.y += dy / d * s; }
+  a.step = (a.step || 0) + s * 0.5;
+  return !a.path.length;
+}
+function fPerson(c, x, y, o) { // Person von oben: Schatten, Füße, Schultern, Arme, Kopf/Helm
   c.save(); c.translate(x, y);
-  if (k === 'blade') { c.fillStyle = '#eef3f6'; c.beginPath(); c.moveTo(-9 * s, -2 * s); c.quadraticCurveTo(0, -4.5 * s, 10 * s, -0.6 * s); c.lineTo(10 * s, 0.6 * s); c.quadraticCurveTo(0, 2.5 * s, -9 * s, 2 * s); c.fill();
-    c.fillStyle = '#9fb0bb'; c.fillRect(-10 * s, -2 * s, 2 * s, 4 * s); }
-  else if (k === 'tower') { c.fillStyle = '#c9d2d9'; c.fillRect(-7 * s, -3.2 * s, 14 * s, 6.4 * s); c.fillStyle = '#e7edf1'; c.fillRect(-7 * s, -3.2 * s, 14 * s, 2 * s);
-    c.strokeStyle = '#7d8b95'; c.lineWidth = 1; c.beginPath(); c.ellipse(7 * s, 0, 1.4 * s, 3.2 * s, 0, 0, 7); c.stroke(); }
-  else if (k === 'nacelle') { c.fillStyle = '#f2f5f7'; c.beginPath(); c.roundRect(-6 * s, -3.5 * s, 12 * s, 7 * s, 2 * s); c.fill();
-    c.fillStyle = '#ffc63a'; c.fillRect(-6 * s, -0.6 * s, 12 * s, 1.2 * s); c.fillStyle = '#8c9aa4'; c.fillRect(-1.5 * s, -2.2 * s, 3 * s, 1.2 * s); }
+  c.fillStyle = 'rgba(0,0,0,.28)'; c.beginPath(); c.ellipse(1.4, 1.6, 4.6, 5.6, 0, 0, 7); c.fill();
+  c.rotate(o.dir ?? Math.PI / 2);
+  const w = o.walk ? Math.sin(o.walk) : 0;
+  c.fillStyle = '#23262b'; c.beginPath(); c.ellipse(w * 2.6, -2, 1.8, 1.2, 0, 0, 7); c.ellipse(-w * 2.6, 2, 1.8, 1.2, 0, 0, 7); c.fill();
+  c.fillStyle = o.shirt; c.beginPath(); c.ellipse(0, 0, 3, 5.2, 0, 0, 7); c.fill();
+  if (o.vest) { c.fillStyle = '#d8ff3a'; c.fillRect(-1, -4.6, 2, 9.2); }
+  if (o.tie) { c.fillStyle = '#c0392b'; c.fillRect(1.6, -0.5, 1.6, 1); }
+  const arm = o.work ? Math.sin(o.work) * 2 : -w * 1.6;
+  c.fillStyle = o.skin || '#e9b98f'; c.beginPath(); c.arc(1 + arm, -5.4, 1.3, 0, 7); c.arc(1 - arm, 5.4, 1.3, 0, 7); c.fill();
+  c.fillStyle = o.skin || '#e9b98f'; c.beginPath(); c.arc(0.4, 0, 2.6, 0, 7); c.fill();
+  if (o.helm) { c.fillStyle = o.helm; c.beginPath(); c.arc(0.2, 0, 3, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.arc(-0.4, -0.8, 1, 0, 7); c.fill(); }
+  else { c.fillStyle = o.hair || '#4a3424'; c.beginPath(); c.arc(-0.6, 0, 2.5, Math.PI * 0.5, Math.PI * 1.5); c.fill(); }
+  c.restore();
+  if (o.id) fab.hits.push({ x, y, r: 9, id: o.id });
+}
+function fSay(id, text, ms = 3000, mood = '') { fab.says.set(id, { text, until: Date.now() + ms, mood }); }
+const fBubbles = [];
+function fBubble(x, y, b) { fBubbles.push({ x, y, ...b }); }
+function fDrawBubbles(c, now) {
+  for (const b of fBubbles) {
+    const yell = b.mood === 'yell', think = b.mood === 'think';
+    c.font = `${yell ? 800 : 600} ${yell ? 10 : 9}px system-ui, sans-serif`;
+    const words = b.text.split(' '), lines = [''];
+    for (const w of words) { const t = lines.at(-1) ? lines.at(-1) + ' ' + w : w; if (c.measureText(t).width > 118 && lines.at(-1)) lines.push(w); else lines[lines.length - 1] = t; }
+    const bw = Math.max(...lines.map(l => c.measureText(l).width)) + 12, bh = lines.length * 11 + 8;
+    const sx = yell ? (Math.random() - 0.5) * 2.4 : 0, sy = yell ? (Math.random() - 0.5) * 2.4 : 0;
+    const below = b.y - 12 - bh < 2; // kein Platz oben (Büro): Blase unter die Person
+    let bx = Math.min(VW - bw - 3, Math.max(3, b.x - bw / 2)) + sx, by = (below ? b.y + 10 : b.y - 12 - bh) + sy;
+    c.fillStyle = 'rgba(0,0,0,.3)'; c.beginPath(); c.roundRect(bx + 2, by + 2, bw, bh, 7); c.fill();
+    c.fillStyle = yell ? '#e63b3b' : b.mood === 'good' ? '#e5ffe9' : '#ffffff'; c.beginPath(); c.roundRect(bx, by, bw, bh, 7); c.fill();
+    if (think) { c.beginPath(); c.arc(b.x + 2, by + bh + 4, 2.4, 0, 7); c.arc(b.x, by + bh + 9, 1.4, 0, 7); c.fill(); }
+    else { const ey = below ? by + 1 : by + bh - 1, ty = below ? b.y + 5 : Math.min(b.y - 6, by + bh + 7);
+      c.beginPath(); c.moveTo(Math.min(bx + bw - 8, Math.max(bx + 8, b.x - 4)), ey); c.lineTo(b.x, ty); c.lineTo(Math.min(bx + bw - 4, Math.max(bx + 12, b.x + 4)), ey); c.fill(); }
+    c.fillStyle = yell ? '#fff' : '#1c2329'; c.textAlign = 'left'; c.textBaseline = 'top';
+    lines.forEach((l, i) => c.fillText(l, bx + 6, by + 5 + i * 11));
+  }
+  fBubbles.length = 0;
+}
+// ----- Dialoge im Chefbüro -----
+function fSceneLines(mk) {
+  const f = S.fab, bn = FLINES[fBottleneck()].short, m = fOffice(mk).who, nx = FMODELS[f.model + 1];
+  if (f[mk] === 2) return [['w', `${m}? … Hallo?`], ['m', 'Zzzz … chrrr …', 'think'], ['w', 'Der schläft schon wieder.']];
+  const pool = [
+    [['w', `Chef, die ${bn}-Linie kommt nicht hinterher …`], ['m', 'DANN SCHRAUB HALT SCHNELLER!!!', 'yell'], ['w', 'J-jawohl …']],
+    [['w', 'Kann ich heute früher gehen?'], f.order ? ['m', `FRÜHER?! WIR MÜSSEN ${f.order.need} TURBINEN LIEFERN!!!`, 'yell'] : ['m', 'Na gut … aber nur heute.']],
+    [['w', 'Ich hätte gern mehr Gehalt.'], ['m', 'MEHR GEHALT?! RAUS HIER!!!', 'yell']],
+    [['w', 'Ich hätte da eine Idee für die Fertigung …'], ['m', 'Ideen? Wir sind doch nicht im Silicon Valley!'], ['w', 'Okay …']],
+    [['w', 'Ich mach kurz Raucherpause.'], ['m', 'DAS IST DEINE FÜNFTE HEUTE!!!', 'yell']],
+    [['w', `${m}, ich bin auf dem nassen Boden ausgerutscht.`], ['m', 'Hast du das gelbe Schild nicht gesehen?!'], ['w', 'Welches Schild?']],
+    [['m', 'Gute Arbeit diese Woche!', 'good'], ['w', 'Äh … danke?! 😳']],
+    [['w', 'Wer hat meinen Joghurt aus dem Kühlschrank gegessen?'], ['m', 'ICH LEITE HIER EINE FABRIK, KEINEN KINDERGARTEN!!!', 'yell']],
+    [['w', f.kantine ? 'Der Kaffeeautomat ist leer.' : 'Wann kriegen wir endlich eine Kantine?'], ['m', f.kantine ? 'UND DAFÜR STÖRST DU MICH?!' : 'WASSER GIBT\'S AM HAHN!!!', 'yell']],
+  ];
+  if (fEv('stoer')) pool.push([['w', `Die ${FLINES[f.ev.line].short}-Maschine qualmt schon wieder.`], ['m', 'WER HAT DA WIEDER KAFFEE REINGEKIPPT?!', 'yell'], ['w', 'Ich hol den Techniker …']]);
+  if (fEv('vip')) pool.push([['w', 'Der Großkunde fragt, ob die Gondeln auch in Pink gehen.'], ['m', 'SAG JA! ALLES GEHT IN PINK!!!', 'yell']]);
+  if (fEv('stahl')) pool.push([['w', 'Der Stahl ist schon wieder 40 % teurer!'], ['m', 'DANN VERHANDEL HALT BESSER!!!', 'yell']]);
+  if (f.stock >= fCap() * 0.9) pool.push([['w', 'Das Lager ist voll. Wohin mit den Turbinen?'], ['m', 'AUF DEN PARKPLATZ VON DER BUCHHALTUNG!', 'yell']]);
+  if (f.order) pool.push([['w', `Der Kunde fragt, wo seine ${f.order.need} Turbinen bleiben.`], ['m', 'SAG IHM, SIE SIND SCHON UNTERWEGS!', 'yell'], ['w', 'Sind sie aber nicht …']]);
+  if (nx && f.money > nx.cost * 0.5) pool.push([['w', `Bauen wir bald die ${nx.name}?`], ['m', 'Wenn das Geld reicht … also vielleicht nächstes Jahr.']]);
+  if (f.money < 0) pool.push([['w', 'Die Bank hat angerufen …'], ['m', 'ICH BIN NICHT DA!!!', 'yell']]);
+  return pickOne(pool);
+}
+function fStartScene(mk) {
+  if (fab.scene) return false;
+  const opts = OFFICES.filter(o => fHired(o.k)), o = mk ? fOffice(mk) : pickOne(opts.length > 1 && Math.random() < 0.75 ? opts.filter(o => o.k !== 'chef') : opts);
+  if (!fHired(o.k)) return false;
+  const [k, y] = pickOne(LANES), sx = 90, sy = y + 18, dx = o.x + o.w / 2;
+  const w = { id: 'visitor', x: sx, y: sy, name: pickOne(WORKERS), shirt: pickOne(SHIRTS), helm: '#ffd23a', speed: 30,
+    path: [[AISLE_L, sy], [AISLE_L, CORR_Y], [dx, CORR_Y], [dx, 74]] };
+  fab.scene = { o, w, lines: fSceneLines(o.k), i: -1, until: 0, home: [[dx, CORR_Y], [AISLE_L, CORR_Y], [AISLE_L, sy], [sx, sy]], line: k };
+  return true;
+}
+function fStepScene(now, dt) {
+  const sc = fab.scene; if (!sc) return;
+  if (sc.i < 0) { if (fWalk(sc.w, dt)) { sc.i = 0; sc.until = now + 2900; sc.w.dir = -Math.PI / 2; } return; }
+  if (sc.i < sc.lines.length) {
+    if (now > sc.until) { sc.i++; sc.until = now + (sc.lines[sc.i]?.[2] === 'yell' ? 3400 : 2900);
+      if (sc.i === sc.lines.length) { sc.w.path = sc.home.map(p => [...p]); if (sc.lines.some(l => l[2] === 'yell')) sc.w.speed = 48; } }
+    else if (!sc.noted) { sc.noted = true; const l = sc.lines[0], who = l[0] === 'm' ? sc.o.who : sc.w.name;
+      if (sc.lines.some(x => x[2] === 'yell')) fNote(`💬 ${sc.w.name} war bei ${sc.o.who} – es wurde laut 🔊`); else fNote(`💬 ${who}: „${l[1]}“`); }
+    return;
+  }
+  if (fWalk(sc.w, dt)) fab.scene = null;
+}
+// ----- Zeichnen -----
+function fBelt(c, k, y, run, dt, now) {
+  const x0 = 62, x1 = 250, bw = 16;
+  c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(x0 + 2, y - bw / 2 + 3, x1 - x0, bw);
+  c.fillStyle = '#3b4148'; c.fillRect(x0, y - bw / 2, x1 - x0, bw);
+  c.fillStyle = '#1e2226'; c.fillRect(x0, y - bw / 2 + 2, x1 - x0, bw - 4);
+  if (run) fab.beltPh[k] = (fab.beltPh[k] + dt * (14 + 6 * Math.log2(S.fab.lines[k]))) % 24;
+  c.strokeStyle = '#4a5057'; c.lineWidth = 1;
+  for (let x = x0 + fab.beltPh[k] % 6; x < x1; x += 6) { c.beginPath(); c.moveTo(x, y - bw / 2 + 2); c.lineTo(x, y + bw / 2 - 2); c.stroke(); }
+  for (let x = x0 + 8 + fab.beltPh[k]; x < x1 - 34; x += 24) fItem(c, k, x, y, 0.8 + 0.1 * (k === 'tower'));
+  // Maschinen oben am Band: Gehäuse, Warnstreifen, Lampe
+  for (const mx of [96, 168]) {
+    c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(mx - 14 + 2, y - 26 + 2, 28, 14);
+    c.fillStyle = k === 'tower' ? '#566472' : k === 'blade' ? '#4d6a7a' : '#5f5a6e'; c.fillRect(mx - 14, y - 26, 28, 14);
+    c.fillStyle = '#ffc63a'; for (let i = 0; i < 4; i++) c.fillRect(mx - 14 + i * 7, y - 13, 4, 2);
+    c.fillStyle = run ? (now % 700 < 350 ? '#3bd16f' : '#1f8f45') : '#6b7680'; c.beginPath(); c.arc(mx + 10, y - 22, 1.8, 0, 7); c.fill();
+    c.fillStyle = '#25303a'; c.fillRect(mx - 9, y - 23, 12, 7);
+  }
+  // Roboterarme (Automatisierung)
+  for (let i = 0; i < Math.min(2, S.fab.auto); i++) {
+    const ax = 132 + i * 72, ay = y - 18, a = run ? Math.sin(now / 380 + i * 2) * 0.9 : 0.3;
+    c.fillStyle = '#ff8a1e'; c.beginPath(); c.arc(ax, ay, 4, 0, 7); c.fill();
+    c.strokeStyle = '#ff8a1e'; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(ax, ay);
+    const ex = ax + Math.sin(a) * 12, ey = ay + Math.cos(a) * 14; c.lineTo(ex, ey); c.stroke(); c.lineCap = 'butt';
+    c.fillStyle = '#333'; c.fillRect(ex - 2, ey - 1, 4, 3);
+    if (run && k === 'tower' && Math.random() < dt * 20) fab.sparks.push({ x: ex, y: ey + 2, vx: (Math.random() - 0.5) * 50, vy: (Math.random() - 0.5) * 50, l: 0.35 });
+  }
+  // Ausgangspuffer am Bandende
+  const n = Math.min(6, Math.floor(S.fab.parts[k] / FLINES[k].per));
+  for (let i = 0; i < n; i++) fItem(c, k, 236 - (i % 2) * 9, y - 4 + Math.floor(i / 2) * 3, 0.65);
+  // Beschilderung
+  c.font = '700 8px system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillStyle = 'rgba(255,255,255,.8)';
+  c.fillText(`${FLINES[k].name} · St. ${S.fab.lines[k]} · ${nf0.format(fRate(k) * 3600)}/h`, 64, y - 28);
+  if (k === fBottleneck()) { c.fillStyle = now % 900 < 450 ? '#ff4b4b' : '#7a2323'; c.textAlign = 'right'; c.fillText('⚠ ENGPASS', 250, y - 28); }
+}
+function fItem(c, k, x, y, s) {
+  c.save(); c.translate(x, y); c.scale(s, s);
+  if (k === 'blade') { c.fillStyle = '#f2f6f8'; c.beginPath(); c.moveTo(-9, -2); c.quadraticCurveTo(0, -4.5, 10, -0.6); c.lineTo(10, 0.6); c.quadraticCurveTo(0, 2.5, -9, 2); c.fill(); c.fillStyle = '#9fb0bb'; c.fillRect(-10, -2, 2, 4); }
+  else if (k === 'tower') { c.fillStyle = '#c9d2d9'; c.fillRect(-7, -3.2, 14, 6.4); c.fillStyle = '#e7edf1'; c.fillRect(-7, -3.2, 14, 2); c.strokeStyle = '#7d8b95'; c.lineWidth = 1; c.beginPath(); c.ellipse(7, 0, 1.4, 3.2, 0, 0, 7); c.stroke(); }
+  else if (k === 'nacelle') { c.fillStyle = '#f2f5f7'; c.beginPath(); c.roundRect(-6, -3.5, 12, 7, 2); c.fill(); c.fillStyle = '#ffc63a'; c.fillRect(-6, -0.6, 12, 1.2); c.fillStyle = '#8c9aa4'; c.fillRect(-1.5, -2.2, 3, 1.2); }
   c.restore();
 }
-function fTurbineTop(c, x, y, s, parts, rot) { // Turbine von oben: Turmfuß, Gondel, drei Blätter
-  c.save(); c.translate(x, y);
-  c.fillStyle = '#9aa7b0'; c.beginPath(); c.arc(0, 0, 4 * s, 0, 7); c.fill();
-  if (parts >= 1) { c.fillStyle = '#eef3f6'; c.beginPath(); c.roundRect(-3 * s, -2.6 * s, 10 * s, 5.2 * s, 1.5 * s); c.fill(); c.fillStyle = '#ffc63a'; c.fillRect(-3 * s, -0.4 * s, 10 * s, 0.8 * s); }
-  c.translate(-3.5 * s, 0); c.rotate(rot);
+function fTurbineTop(c, x, y, s, parts, rot) {
+  c.save(); c.translate(x, y); c.scale(s, s);
+  c.fillStyle = '#9aa7b0'; c.beginPath(); c.arc(0, 0, 4, 0, 7); c.fill();
+  if (parts >= 1) { c.fillStyle = '#eef3f6'; c.beginPath(); c.roundRect(-3, -2.6, 10, 5.2, 1.5); c.fill(); c.fillStyle = '#ffc63a'; c.fillRect(-3, -0.4, 10, 0.8); }
+  c.translate(-3.5, 0); c.rotate(rot);
   for (let i = 0; i < Math.min(3, Math.max(0, parts - 1)); i++) { c.rotate(Math.PI * 2 / 3); c.fillStyle = '#ffffff';
-    c.beginPath(); c.moveTo(-1.2 * s, 0); c.quadraticCurveTo(-2 * s, -8 * s, 0, -15 * s); c.quadraticCurveTo(1.4 * s, -8 * s, 1.2 * s, 0); c.fill(); }
-  if (parts >= 2) { c.fillStyle = '#d7dee3'; c.beginPath(); c.arc(0, 0, 1.6 * s, 0, 7); c.fill(); }
+    c.beginPath(); c.moveTo(-1.2, 0); c.quadraticCurveTo(-2, -8, 0, -15); c.quadraticCurveTo(1.4, -8, 1.2, 0); c.fill(); }
+  if (parts >= 2) { c.fillStyle = '#d7dee3'; c.beginPath(); c.arc(0, 0, 1.6, 0, 7); c.fill(); }
   c.restore();
 }
-function fTruck(c, x, y, s, dir, load) {
+function fTruck(c, x, y, dir, load) {
   c.save(); c.translate(x, y); c.scale(dir, 1);
-  c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(-15 * s, -4 * s, 32 * s, 10 * s);
-  c.fillStyle = '#dfe6ea'; c.fillRect(-16 * s, -5 * s, 24 * s, 10 * s); // Auflieger
-  c.fillStyle = load === 'mat' ? '#8a6a45' : '#ffc63a'; if (load) c.fillRect(-14 * s, -3.5 * s, 20 * s, 7 * s);
-  if (load === 'turb') { c.fillStyle = '#fff'; c.fillRect(-14 * s, -0.6 * s, 20 * s, 1.2 * s); }
-  c.fillStyle = '#2f80d0'; c.beginPath(); c.roundRect(9 * s, -4.5 * s, 7 * s, 9 * s, 1.5 * s); c.fill(); // Führerhaus
-  c.fillStyle = '#bfe3ff'; c.fillRect(14 * s, -3.5 * s, 1.5 * s, 7 * s);
+  c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(-17, -3, 36, 12);
+  c.fillStyle = '#dfe6ea'; c.fillRect(-18, -6, 26, 12);
+  if (load) { c.fillStyle = load === 'mat' ? '#8a6a45' : '#ffc63a'; c.fillRect(-16, -4, 22, 8); }
+  if (load === 'turb') { c.fillStyle = '#fff'; c.fillRect(-16, -0.6, 22, 1.2); }
+  c.fillStyle = '#2f80d0'; c.beginPath(); c.roundRect(10, -5.5, 8, 11, 1.5); c.fill();
+  c.fillStyle = '#bfe3ff'; c.fillRect(15.5, -4, 1.6, 8);
   c.restore();
+}
+function fFork(c, fk) { // Gabelstapler von oben
+  c.save(); c.translate(fk.x, fk.y); c.rotate(fk.dir || 0);
+  c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(-6, -4, 14, 10);
+  c.fillStyle = '#f0b419'; c.fillRect(-7, -5, 12, 10); c.fillStyle = '#2a2a2a'; c.fillRect(-4, -3, 5, 6);
+  c.fillStyle = '#8b939a'; c.fillRect(5, -4, 6, 1.4); c.fillRect(5, 2.6, 6, 1.4);
+  if (fk.load) { c.fillStyle = '#8a6a45'; c.fillRect(5, -4.5, 7, 9); c.strokeStyle = '#5d4630'; c.lineWidth = 0.6; c.strokeRect(5, -4.5, 7, 9); }
+  c.fillStyle = Date.now() % 600 < 300 ? '#ff9b1e' : '#6b4a14'; c.beginPath(); c.arc(-6, 0, 1.2, 0, 7); c.fill();
+  c.restore();
+  fab.hits.push({ x: fk.x, y: fk.y, r: 9, id: 'fork' });
+}
+function fOfficeRoom(c, o, now) {
+  const hired = fHired(o.k), asleep = S.fab[o.k] === 2, sc = fab.scene, yell = sc?.o === o && sc.i >= 0 && sc.lines[sc.i]?.[0] === 'm' && sc.lines[sc.i]?.[2] === 'yell';
+  c.save(); if (yell) c.translate((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6);
+  c.fillStyle = o.floor; c.fillRect(o.x, 8, o.w, 92);
+  if (o.k === 'chef') { c.strokeStyle = 'rgba(0,0,0,.18)'; c.lineWidth = 1; for (let y = 14; y < 100; y += 7) { c.beginPath(); c.moveTo(o.x, y); c.lineTo(o.x + o.w, y); c.stroke(); } }
+  const dx = o.x + o.w / 2;
+  if (o.k === 'chef') { c.fillStyle = '#8b2c2c'; c.beginPath(); c.ellipse(dx, 70, 26, 14, 0, 0, 7); c.fill(); } // Teppich
+  c.fillStyle = '#2d6a3a'; c.beginPath(); c.arc(o.x + 9, 88, 5, 0, 7); c.arc(o.x + 6, 91, 3.5, 0, 7); c.fill(); // Pflanze
+  if (o.k === 'chef') { c.fillStyle = '#1b1f24'; c.fillRect(o.x + o.w - 14, 22, 10, 26); c.fillStyle = '#c9a227'; c.beginPath(); c.arc(o.x + o.w - 9, 28, 2.4, 0, 7); c.fill(); } // Pokalschrank
+  c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(dx - 19, 36, 40, 13);
+  c.fillStyle = o.k === 'chef' ? '#5a3b22' : '#8a6a45'; c.fillRect(dx - 20, 34, 40, 13); // Schreibtisch
+  c.fillStyle = '#1b2026'; c.fillRect(dx - 6, 36, 12, 3); c.fillStyle = hired && !asleep ? '#7ec8ff' : '#333'; c.fillRect(dx - 5, 36.5, 10, 1.6);
+  c.fillStyle = '#f5f5f5'; c.fillRect(dx + 8, 40, 6, 4); c.fillStyle = '#fff'; c.beginPath(); c.arc(dx - 13, 41, 1.8, 0, 7); c.fill(); // Akte, Tasse
+  if (hired) {
+    const id = 'mgr:' + o.k;
+    fPerson(c, dx, 28, { id, shirt: o.k === 'werk' ? '#3a3f6b' : '#2b2f36', tie: o.k !== 'werk', hair: o.k === 'werk' ? '#2b1a12' : o.k === 'chef' ? '#bdbdbd' : '#6b4a2b', dir: Math.PI / 2,
+      work: !asleep && sc?.o !== o ? now / 300 : 0 });
+    if (asleep && now % 2400 < 1600) { c.fillStyle = 'rgba(255,255,255,.8)'; c.font = '700 8px system-ui'; c.textAlign = 'left'; c.fillText('z', dx + 6, 22 - (now % 2400) / 400); c.fillText('Z', dx + 10, 18 - (now % 2400) / 500); }
+    if (yell) { c.font = '800 10px system-ui'; c.fillStyle = '#ff4b4b'; c.textAlign = 'center'; c.fillText('💢', dx + 14, 24); }
+  } else {
+    c.fillStyle = 'rgba(10,14,18,.6)'; c.fillRect(o.x, 8, o.w, 92);
+    c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '700 8px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('🔒 frei', dx, 60); c.font = '600 7px system-ui'; c.fillText(fmtMoney(FMGR[o.k].cost), dx, 72);
+  }
+  c.restore();
+  // Wände mit Glasfront und Tür zum Flur
+  c.fillStyle = '#11161b'; c.fillRect(o.x - 1, 6, o.w + 2, 3); c.fillRect(o.x - 1, 6, 2, 96); c.fillRect(o.x + o.w - 1, 6, 2, 96);
+  c.fillStyle = 'rgba(160,210,255,.55)'; c.fillRect(o.x, 99, dx - 8 - o.x, 2.5); c.fillRect(dx + 8, 99, o.x + o.w - dx - 8, 2.5);
+  c.fillStyle = 'rgba(255,255,255,.9)'; c.font = '700 7.5px system-ui'; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText(o.label, o.x + 3, 92 - 82);
+  fab.hits.push({ x: dx, y: 55, r: 34, id: 'office:' + o.k });
+}
+function fKantine(c, now, dt) {
+  const { x, w } = KANTINE, lvl = S.fab.kantine;
+  c.fillStyle = '#cfc6b5'; c.fillRect(x, 8, w, 92);
+  c.fillStyle = '#bfb5a2'; for (let i = 0; i < w / 8; i++) for (let j = 0; j < 11; j++) if ((i + j) % 2) c.fillRect(x + i * 8, 8 + j * 8.4, 8, 8.4);
+  // Kaffeeautomat mit Dampf
+  c.fillStyle = '#2a2d33'; c.fillRect(x + 4, 12, 12, 14); c.fillStyle = lvl ? '#e84a4a' : '#555'; c.fillRect(x + 6, 14, 3, 3);
+  if (lvl && Math.random() < dt * 2) fab.puffs.push({ x: x + 10, y: 12, l: 1.2, r: 1.5, white: true });
+  fab.hits.push({ x: x + 10, y: 19, r: 10, id: 'coffee' });
+  const tables = lvl ? Math.min(4, 1 + Math.floor(lvl / 3)) : 0;
+  for (let i = 0; i < tables; i++) {
+    const tx = x + 26 + (i % 2) * 34, ty = 36 + Math.floor(i / 2) * 34;
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.arc(tx + 1.5, ty + 1.5, 8, 0, 7); c.fill();
+    c.fillStyle = '#f3efe6'; c.beginPath(); c.arc(tx, ty, 8, 0, 7); c.fill();
+    const ppl = Math.min(3, Math.max(0, Math.round(lvl / 2) - i));
+    for (let j = 0; j < ppl; j++) { const a = j * 2.1 + i, px = tx + Math.cos(a) * 12, py = ty + Math.sin(a) * 12;
+      fPerson(c, px, py, { id: `eat:${i}:${j}`, shirt: SHIRTS[(i + j) % SHIRTS.length], helm: j === 1 ? '#ffd23a' : null, dir: a + Math.PI, work: Math.sin(now / 900 + a) > 0.7 ? now / 200 : 0 }); }
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(tx - 2, ty - 1, 1.6, 0, 7); c.fill();
+  }
+  if (!lvl) { c.fillStyle = 'rgba(10,14,18,.55)'; c.fillRect(x, 8, w, 92); c.fillStyle = 'rgba(255,255,255,.8)'; c.font = '700 8px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('Kantine fehlt', x + w / 2, 60); }
+  c.fillStyle = '#11161b'; c.fillRect(x - 1, 6, w + 2, 3); c.fillRect(x - 1, 6, 2, 96); c.fillRect(x + w - 1, 6, 2, 96);
+  c.fillStyle = 'rgba(160,210,255,.55)'; c.fillRect(x, 99, w / 2 - 8, 2.5); c.fillRect(x + w / 2 + 8, 99, w / 2 - 8, 2.5);
+  c.fillStyle = 'rgba(30,30,30,.9)'; c.font = '700 7.5px system-ui'; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText(`☕ Kantine${lvl ? ' St. ' + lvl : ''}`, x + 20, 10);
+}
+const asmRun = now => fRunning('asm') ? now / 260 : 0.4;
+function fInitAgents() {
+  if (!fab.cleaner) fab.cleaner = { id: 'cleaner', x: AISLE_L, y: CORR_Y, path: [], speed: 14, mop: 0 };
+  if (!fab.smokers) fab.smokers = [0, 1, 2].map(i => ({ id: 'smoke:' + i, x: 200, y: 400, home: [178 + i * 20, 424 + (i % 2) * 8], phase: 'away', until: Date.now() + 4000 + i * 9000, shirt: SHIRTS[i + 1], speed: 16 }));
+  if (!fab.forks) fab.forks = [];
+}
+function fStepAgents(c, now, dt) {
+  fInitAgents();
+  const f = S.fab;
+  // Putzkraft mit Wagen: Rundgang Flur -> Halle, wischt zwischendurch und stellt das gelbe Schild auf
+  const cl = fab.cleaner;
+  if (now < cl.mop) { cl.walk = 0; if (Math.random() < dt * 3) fab.wet.push({ x: cl.x + (Math.random() - 0.5) * 10, y: cl.y + (Math.random() - 0.5) * 6, l: 14 }); }
+  else if (fWalk(cl, dt)) cl.path = [[AISLE_R, CORR_Y], [AISLE_R, WALK_Y], [AISLE_L, WALK_Y], [AISLE_L, CORR_Y], [20, CORR_Y], [AISLE_L, CORR_Y]];
+  else if (Math.random() < dt * 0.08) { cl.mop = now + 4000; cl.sign = { x: cl.x + 8, y: cl.y - 8, until: now + 16000 }; if (Math.random() < 0.3) fSay('cleaner', pickOne(['Nicht über meinen frisch gewischten Boden!', 'Wer hat hier schon wieder Öl verschüttet?!', 'Ich putz hier seit 1987 …']), 3200); }
+  fab.wet = fab.wet.filter(p => (p.l -= dt) > 0);
+  for (const p of fab.wet) { c.fillStyle = `rgba(120,190,255,${0.22 * Math.min(1, p.l / 4)})`; c.beginPath(); c.ellipse(p.x, p.y, 7, 4, 0, 0, 7); c.fill(); }
+  if (cl.sign && now < cl.sign.until) { c.fillStyle = '#ffd23a'; c.beginPath(); c.moveTo(cl.sign.x, cl.sign.y - 4); c.lineTo(cl.sign.x + 4, cl.sign.y + 3); c.lineTo(cl.sign.x - 4, cl.sign.y + 3); c.fill(); c.fillStyle = '#222'; c.font = '700 5px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('!', cl.sign.x, cl.sign.y + 0.5); }
+  { const cx = cl.x + Math.cos(cl.dir || 0) * 8, cy = cl.y + Math.sin(cl.dir || 0) * 8; // Wagen vor der Putzkraft
+    c.save(); c.translate(cx, cy); c.rotate(cl.dir || 0); c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(-3, -3, 9, 9); c.fillStyle = '#2b7fd1'; c.fillRect(-4, -4, 9, 8);
+    c.fillStyle = '#ffd23a'; c.beginPath(); c.arc(-1, -1, 2, 0, 7); c.fill(); c.fillStyle = '#e74c3c'; c.fillRect(1.5, 0, 2.5, 3); c.restore(); }
+  const mopA = now < cl.mop ? Math.sin(now / 120) * 0.6 : 0;
+  c.strokeStyle = '#8b6a3e'; c.lineWidth = 1; c.beginPath(); c.moveTo(cl.x, cl.y); c.lineTo(cl.x + Math.cos((cl.dir || 0) + 2.4 + mopA) * 9, cl.y + Math.sin((cl.dir || 0) + 2.4 + mopA) * 9); c.stroke();
+  fPerson(c, cl.x, cl.y, { id: 'cleaner', shirt: '#8e44ad', hair: '#c97b2a', dir: cl.dir, walk: now < cl.mop ? 0 : cl.step, work: now < cl.mop ? now / 120 : 0 });
+  // Gabelstapler: Material vom Tor zu den Bändern, fertige Turbinen ins Lager
+  const want = Math.min(3, 1 + Math.floor(f.lager / 3));
+  while (fab.forks.length < want) fab.forks.push({ x: 30, y: 396, path: [], load: false, speed: 34, i: fab.forks.length });
+  fab.forks.length = want;
+  for (const fk of fab.forks) {
+    if (fWalk(fk, dt)) {
+      if (fk.i === 1) fk.path = [[300, 386], [372, 386], [300, 386]]; // Montage -> Lager
+      else { const [k, y] = pickOne(LANES); fk.load = true; fk.path = [[30, 396], [30, y + 30], [AISLE_L - 2, y + 30], [AISLE_L - 2, y + 10], [AISLE_L - 2, y + 30], [30, y + 30], [30, 396]]; fk.k = k; }
+    }
+    if (fk.i !== 1 && fk.path.length === 3) fk.load = false; else if (fk.i === 1) fk.load = fk.path.length === 2;
+    fFork(c, fk);
+  }
+  // Raucher vor der Tür: Kippe, Rauchwölkchen, dann wieder rein
+  const nSmoke = Math.min(3, 1 + Math.floor(fStaff() / 25));
+  fab.smokers.forEach((s, i) => {
+    if (i >= nSmoke && s.phase === 'away') return;
+    if (s.phase === 'away') { if (now > s.until) { s.phase = 'out'; s.x = 212; s.y = 404; s.path = [[212, 412], s.home]; s.shirt = pickOne(SHIRTS); } return; }
+    if (s.phase === 'out' && fWalk(s, dt)) { s.phase = 'smoke'; s.until = now + rand(18000, 40000); s.dir = rand(0, 6.28); }
+    if (s.phase === 'smoke') {
+      if (Math.random() < dt * 0.9) fab.puffs.push({ x: s.x + 3, y: s.y - 3, l: 2.2, r: 1.5 });
+      if (now > s.until) { s.phase = 'in'; s.path = [[212, 412], [212, 404]]; }
+    }
+    if (s.phase === 'in' && fWalk(s, dt)) { s.phase = 'away'; s.until = now + rand(8000, 30000); return; }
+    fPerson(c, s.x, s.y, { id: s.id, shirt: s.shirt, hair: '#3d2b1f', dir: s.dir, walk: s.phase === 'smoke' ? 0 : s.step, work: s.phase === 'smoke' && now % 5000 < 900 ? now / 150 : 0 });
+    if (s.phase === 'smoke') { c.fillStyle = now % 1000 < 500 ? '#ff7a1a' : '#ffb347'; c.beginPath(); c.arc(s.x + 4, s.y - 3, 0.9, 0, 7); c.fill(); }
+  });
+  // Großkunde auf Werksbesichtigung
+  if (fEv('vip')) {
+    if (!fab.vip) fab.vip = { id: 'vip', x: AISLE_L, y: CORR_Y, speed: 12, path: [] };
+    const v = fab.vip;
+    if (fWalk(v, dt)) v.path = [[AISLE_L, WALK_Y], [AISLE_R, WALK_Y], [AISLE_R, CORR_Y], [AISLE_L, CORR_Y]];
+    if (Math.random() < dt * 0.12) fSay('vip', pickOne(['Beeindruckend!', 'Gehen die Gondeln auch in Pink?', 'Ich nehme zwei. Nein, zwanzig!', 'Riecht hier nach Erfolg … und Kaffee.']), 3000);
+    const back = [-Math.cos(v.dir || 0), -Math.sin(v.dir || 0)];
+    fPerson(c, v.x + back[0] * 22, v.y + back[1] * 22 + 4, { shirt: '#1d1d24', tie: true, hair: '#555', dir: v.dir, walk: v.step + 1 });
+    fPerson(c, v.x + back[0] * 13 - 4, v.y + back[1] * 13, { shirt: '#24242e', tie: true, hair: '#ddd', dir: v.dir, walk: v.step + 2 });
+    fPerson(c, v.x, v.y, { id: 'vip', shirt: '#151519', tie: true, hair: '#999', dir: v.dir, walk: v.step });
+  } else fab.vip = null;
 }
 function drawFab(dt, t) {
-  const c = fctx, W = FW, H = FH, f = S.fab, k = Math.min(H / 300, W / 390), now = Date.now(), bn = fBottleneck();
+  const c = fctx, W = FW, H = FH, f = S.fab, now = Date.now();
   if (!W) return;
-  // Hallenboden mit Fliesenraster und Sicherheitsmarkierungen
-  c.fillStyle = '#2b3743'; c.fillRect(0, 0, W, H);
-  c.strokeStyle = 'rgba(255,255,255,.04)'; c.lineWidth = 1;
-  for (let x = 0; x < W; x += 24 * k) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H * 0.82); c.stroke(); }
-  for (let y = 0; y < H * 0.82; y += 24 * k) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
-  // Straße unten
-  c.fillStyle = '#20262c'; c.fillRect(0, H * 0.82, W, H * 0.18);
-  c.strokeStyle = '#d8dde0'; c.setLineDash([12 * k, 10 * k]); c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, H * 0.91); c.lineTo(W, H * 0.91); c.stroke(); c.setLineDash([]);
-  c.fillStyle = '#ffc63a'; c.fillRect(0, H * 0.815, W, 2);
-  // Anlieferung links: Paletten je nach Kapital
-  const dockX = W * 0.02, dockW = W * 0.1;
-  c.fillStyle = '#34414e'; c.fillRect(dockX, H * 0.08, dockW, H * 0.7);
-  c.strokeStyle = '#ffc63a'; c.setLineDash([4, 4]); c.strokeRect(dockX, H * 0.08, dockW, H * 0.7); c.setLineDash([]);
-  const pallets = Math.min(9, Math.ceil(Math.log10(1 + Math.max(0, f.money)) * 1.3));
-  for (let i = 0; i < pallets; i++) { const px = dockX + dockW * 0.18 + (i % 2) * dockW * 0.4, py = H * 0.12 + Math.floor(i / 2) * H * 0.13;
-    c.fillStyle = '#8a6a45'; c.fillRect(px, py, dockW * 0.32, H * 0.09); c.strokeStyle = '#5d4630'; c.strokeRect(px, py, dockW * 0.32, H * 0.09); }
-  // Förderbänder
-  const x0 = W * 0.15, x1 = W * 0.6, bw = Math.max(14, H * 0.075);
-  for (const [key, fy] of LANES) {
-    const y = H * fy, run = fRunning(key), rate = fRate(key) * 60, sp = 26 * k * (1 + Math.log10(1 + rate));
-    if (run) fab.phase[key] += dt * sp;
-    c.fillStyle = '#161c22'; c.fillRect(x0, y - bw / 2, x1 - x0, bw);
-    c.fillStyle = '#56616b'; c.fillRect(x0, y - bw / 2 - 2, x1 - x0, 2); c.fillRect(x0, y + bw / 2, x1 - x0, 2);
-    c.strokeStyle = 'rgba(255,255,255,.08)'; // Rollen wandern mit
-    for (let x = x0 + (fab.phase[key] % (8 * k)); x < x1; x += 8 * k) { c.beginPath(); c.moveTo(x, y - bw / 2); c.lineTo(x, y + bw / 2); c.stroke(); }
-    // Bauteile: Abstand fest, Füllung zeigt den Puffer
-    const gap = 30 * k, fill = Math.min(1, f.parts[key] / fBuf(key)), n = Math.floor((x1 - x0) / gap);
-    for (let i = 0; i < n; i++) {
-      let x = x0 + ((i * gap + fab.phase[key]) % (x1 - x0));
-      if (!run && fill > 0.95) x = x1 - 14 * k - (i % n) * gap; // Stau am Bandende
-      if (i / n > Math.max(fill, run ? 0.35 : 0)) continue;
-      fItem(c, key, x, y, k * 1.05);
+  const k = Math.min(W / VW, H / VH), ox = (W - VW * k) / 2, oy = (H - VH * k) / 2;
+  fab.k = k; fab.ox = ox; fab.oy = oy; fab.hits = [];
+  c.fillStyle = '#3d5a35'; c.fillRect(0, 0, W, H); // Gras außenrum
+  c.save(); c.translate(ox, oy); c.scale(k, k);
+  // Außen: Straße unten, Gras, Bäume
+  c.fillStyle = '#4a6b3f'; c.fillRect(0, WALL_Y, VW, VH - WALL_Y);
+  c.fillStyle = '#5d646b'; c.fillRect(0, WALL_Y, VW, 44); // Hof
+  c.fillStyle = '#2a2f35'; c.fillRect(0, 452, VW, 46);
+  c.strokeStyle = '#e8e8e8'; c.lineWidth = 1.2; c.setLineDash([10, 8]); c.beginPath(); c.moveTo(0, 475); c.lineTo(VW, 475); c.stroke(); c.setLineDash([]);
+  for (const [tx, ty] of [[110, 508], [150, 512], [260, 509], [300, 513], [340, 507]]) { c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.arc(tx + 3, ty + 3, 8, 0, 7); c.fill(); c.fillStyle = '#2f6b33'; c.beginPath(); c.arc(tx, ty, 8, 0, 7); c.fill(); c.fillStyle = '#3e8a43'; c.beginPath(); c.arc(tx - 2, ty - 2, 5, 0, 7); c.fill(); }
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '700 7px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🚬 Raucherecke', 200, 446);
+  c.fillStyle = '#777'; c.beginPath(); c.arc(198, 430, 2.4, 0, 7); c.fill(); // Aschenbecher
+  // Gebäude: Büros, Flur, Halle
+  c.fillStyle = '#0d1115'; c.fillRect(2, 2, VW - 4, WALL_Y);
+  for (const o of OFFICES) fOfficeRoom(c, o, now);
+  fKantine(c, now, dt);
+  c.fillStyle = '#a7adb3'; c.fillRect(4, 102, VW - 8, 24); // Flur
+  c.fillStyle = 'rgba(0,0,0,.06)'; for (let x = 4; x < VW; x += 12) c.fillRect(x, 102, 6, 24);
+  c.fillStyle = '#ffc63a'; c.fillRect(4, 125, VW - 8, 1.5);
+  c.fillStyle = '#273039'; c.fillRect(4, HALL_Y, VW - 8, WALL_Y - HALL_Y); // Hallenboden
+  c.strokeStyle = 'rgba(255,255,255,.035)'; c.lineWidth = 1;
+  for (let x = 4; x < VW; x += 20) { c.beginPath(); c.moveTo(x, HALL_Y); c.lineTo(x, WALL_Y); c.stroke(); }
+  for (let y = HALL_Y; y < WALL_Y; y += 20) { c.beginPath(); c.moveTo(4, y); c.lineTo(VW - 4, y); c.stroke(); }
+  c.fillStyle = '#11161b'; c.fillRect(4, 126, VW - 8, 4); c.fillStyle = '#273039'; c.fillRect(AISLE_L - 7, 126, 14, 4); c.fillRect(AISLE_R - 7, 126, 14, 4); // Hallentüren
+  c.strokeStyle = 'rgba(255,198,58,.55)'; c.setLineDash([5, 4]); c.lineWidth = 1; // Gehwege
+  c.strokeRect(AISLE_L - 6, HALL_Y + 4, AISLE_R - AISLE_L + 12, WALK_Y - HALL_Y + 4); c.setLineDash([]);
+  // Licht: warme Lampenkegel über den Arbeitsplätzen
+  for (const [, y] of LANES) for (const x of [110, 200]) { const g = c.createRadialGradient(x, y, 2, x, y, 46); g.addColorStop(0, 'rgba(255,240,200,.13)'); g.addColorStop(1, 'rgba(255,240,200,0)'); c.fillStyle = g; c.fillRect(x - 46, y - 46, 92, 92); }
+  // Anlieferung links
+  c.fillStyle = '#323d48'; c.fillRect(8, 138, 40, 262); c.strokeStyle = '#ffc63a'; c.setLineDash([4, 4]); c.strokeRect(8, 138, 40, 262); c.setLineDash([]);
+  const pallets = Math.min(10, Math.ceil(Math.log10(1 + Math.max(0, f.money)) * 1.1) - 2);
+  for (let i = 0; i < pallets; i++) { const px = 12 + (i % 2) * 17, py = 146 + Math.floor(i / 2) * 22; c.fillStyle = '#8a6a45'; c.fillRect(px, py, 14, 16); c.strokeStyle = '#5d4630'; c.lineWidth = 1; c.strokeRect(px, py, 14, 16); c.fillStyle = '#b5b9bd'; c.fillRect(px + 2, py + 2, 10, 5); }
+  if (fEv('stahl')) { c.fillStyle = '#e63b3b'; c.fillRect(8, 384, 40, 12); c.fillStyle = '#fff'; c.font = '800 6.5px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('STAHL +40 %', 28, 390); }
+  // Produktionslinien
+  for (const [key, y] of LANES) {
+    const run = fRunning(key); fBelt(c, key, y, run, dt, now);
+    const n = Math.min(4, 1 + Math.floor((f.lines[key] - 1) / 3)), broken = fEv('stoer') && f.ev.line === key;
+    for (let i = 0; i < n; i++) { const wx = 90 + i * 45, id = `w:${key}:${i}`;
+      if (fab.scene?.line === key && i === 0) continue; // ist gerade beim Chef
+      fPerson(c, wx, y + 18, { id, shirt: SHIRTS[(i + key.length) % SHIRTS.length], helm: '#ffd23a', vest: i % 2 === 0, dir: broken ? (now / 800 + i) % 6.28 : -Math.PI / 2, work: run ? now / 140 + i : 0 }); }
+    if (broken) { // Rundumleuchte und Qualm
+      const a = now / 150; c.fillStyle = 'rgba(255,40,40,.32)'; c.beginPath(); c.moveTo(168, y - 19); c.arc(168, y - 19, 60, a, a + 0.9); c.fill(); c.beginPath(); c.moveTo(168, y - 19); c.arc(168, y - 19, 60, a + Math.PI, a + Math.PI + 0.9); c.fill();
+      c.fillStyle = `rgba(255,40,40,${0.12 + 0.08 * Math.sin(now / 120)})`; c.fillRect(62, y - 30, 188, 52);
+      c.fillStyle = '#ff2b2b'; c.beginPath(); c.arc(168, y - 19, 3.4, 0, 7); c.fill();
+      if (Math.random() < dt * 4) fab.puffs.push({ x: 168 + rand(-6, 6), y: y - 20, l: 3, r: 3, dark: true });
     }
-    // Roboterarm am Bandanfang
-    const ax = x0 - 4 * k, ay = y - bw * 0.9, ang = run ? Math.sin(t / 260 + fy * 9) * 0.9 : 0.4;
-    c.fillStyle = '#e8772e'; c.beginPath(); c.arc(ax, ay, 6 * k, 0, 7); c.fill();
-    c.strokeStyle = '#ff9a4d'; c.lineWidth = 4 * k; c.lineCap = 'round';
-    const ex = ax + Math.cos(ang) * 14 * k, ey = ay + Math.sin(ang + 1) * 10 * k;
-    c.beginPath(); c.moveTo(ax, ay); c.lineTo(ex, ey); c.lineTo(ex + 8 * k, ey + 4 * k); c.stroke(); c.lineCap = 'butt';
-    // Beschriftung + Statuslampe (rot blinkend = Engpass, grau = steht)
-    c.font = `600 ${Math.max(9, 10 * k)}px system-ui, sans-serif`; c.fillStyle = 'rgba(255,255,255,.75)'; c.textBaseline = 'bottom';
-    c.fillText(`${FLINES[key].name}  ${nfMax1.format(rate)}/min`, x0 + 22 * k, y - bw / 2 - 3);
-    const lampOn = key === bn ? t % 900 < 450 : run;
-    c.fillStyle = key === bn ? (lampOn ? '#ff3b3b' : '#5a1f1f') : run ? '#3bd16f' : '#6b7680';
-    c.beginPath(); c.arc(x1 - 6 * k, y - bw / 2 - 8 * k, 3.5 * k, 0, 7); c.fill();
   }
+  // Prüfstand: fertige Gondel dreht unter Last
+  c.fillStyle = '#323d48'; c.fillRect(100, 360, 110, 30); c.strokeStyle = '#3bd16f'; c.lineWidth = 1; c.setLineDash([3, 3]); c.strokeRect(100, 360, 110, 30); c.setLineDash([]);
+  fTurbineTop(c, 150, 375, 0.9, 4, asmRun(now)); c.fillStyle = '#25303a'; c.fillRect(178, 366, 24, 16); c.fillStyle = '#3bd16f'; c.font = '700 6px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(`${fModel().mw} MW ✓`, 190, 374); c.fillStyle = 'rgba(255,255,255,.7)'; c.textAlign = 'left'; c.fillText('🧪 Prüfstand', 104, 366);
   // Montagehalle mit Portalkran
-  const hx = W * 0.63, hy = H * 0.08, hw = W * 0.21, hh = H * 0.7, asm = fRunning('asm');
+  const hx = 262, hy = 138, hw = 76, hh = 240, asm = fRunning('asm');
   c.fillStyle = '#1f2a34'; c.fillRect(hx, hy, hw, hh);
-  c.strokeStyle = '#ffc63a'; c.lineWidth = 2; c.setLineDash([6, 4]); c.strokeRect(hx + 3, hy + 3, hw - 6, hh - 6); c.setLineDash([]);
+  c.strokeStyle = '#ffc63a'; c.lineWidth = 1.5; c.setLineDash([6, 4]); c.strokeRect(hx + 3, hy + 3, hw - 6, hh - 6); c.setLineDash([]);
+  const g = c.createRadialGradient(hx + hw / 2, hy + hh / 2, 4, hx + hw / 2, hy + hh / 2, 70); g.addColorStop(0, 'rgba(255,240,200,.18)'); g.addColorStop(1, 'rgba(255,240,200,0)'); c.fillStyle = g; c.fillRect(hx, hy, hw, hh);
   if (asm) fab.crane += dt * 0.9;
-  const prog = f.stock >= fCap() - 0.01 ? 4 : Math.floor((f.stock % 1) * 5); // 0..4 Teile montiert
-  fTurbineTop(c, hx + hw * 0.55, hy + hh * 0.5, k * 2.1, prog, now / 3000);
-  const cy = hy + hh * (0.5 + 0.38 * Math.sin(fab.crane));
-  c.fillStyle = '#e8b22e'; c.fillRect(hx, cy - 3 * k, hw, 6 * k); // Kranbrücke
-  c.fillStyle = '#3a3f44'; c.fillRect(hx + hw * 0.5 + Math.sin(fab.crane * 1.7) * hw * 0.3 - 5 * k, cy - 5 * k, 10 * k, 10 * k); // Laufkatze
-  c.fillStyle = '#56616b'; c.fillRect(hx - 2, hy, 3, hh); c.fillRect(hx + hw - 1, hy, 3, hh); // Kranschienen
-  if (asm && Math.random() < dt * 30) fab.sparks.push({ x: hx + hw * 0.5 + (Math.random() - 0.5) * 20 * k, y: hy + hh * 0.5 + (Math.random() - 0.5) * 14 * k, vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60, l: 0.4 });
-  fab.sparks = fab.sparks.filter(p => (p.l -= dt) > 0);
-  for (const p of fab.sparks) { p.x += p.vx * dt; p.y += p.vy * dt; c.fillStyle = `rgba(255,${180 + 70 * p.l},80,${p.l * 2})`; c.fillRect(p.x, p.y, 2, 2); }
-  c.fillStyle = 'rgba(255,255,255,.75)'; c.textBaseline = 'bottom'; c.textAlign = 'center'; c.fillText(`🔩 ${nfMax1.format(fRate('asm') * 60)}/min`, hx + hw / 2, hy - 2);
-  // Lager rechts: fertige Turbinen im Raster
-  const yx = W * 0.86, yw = W * 0.12, cols = 2, rows = 6, cells = cols * rows, full = Math.round(Math.min(1, f.stock / fCap()) * cells);
+  const prog = f.stock >= fCap() - 0.01 ? 4 : Math.floor((f.stock % 1) * 5);
+  const ms = 2.3 + 0.15 * f.model;
+  fTurbineTop(c, hx + hw * 0.58, hy + hh * 0.5, ms, prog, now / 3000);
+  for (let i = 0; i < Math.min(4, 1 + Math.floor((f.lines.asm - 1) / 3)); i++) fPerson(c, hx + 14 + (i % 2) * 48, hy + hh * 0.34 + Math.floor(i / 2) * 82, { id: `w:asm:${i}`, shirt: '#2f6fb3', helm: '#ffffff', vest: true, dir: i % 2 ? Math.PI : 0, work: asm ? now / 160 + i : 0 });
+  const cy = hy + hh * (0.5 + 0.4 * Math.sin(fab.crane));
+  c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(hx + 3, cy, hw, 6);
+  c.fillStyle = '#e8b22e'; c.fillRect(hx, cy - 3, hw, 6); c.fillStyle = '#3a3f44'; c.fillRect(hx + hw * 0.5 + Math.sin(fab.crane * 1.7) * hw * 0.3 - 5, cy - 5, 10, 10);
+  c.fillStyle = '#56616b'; c.fillRect(hx - 2, hy, 3, hh); c.fillRect(hx + hw - 1, hy, 3, hh);
+  if (asm && Math.random() < dt * 30) fab.sparks.push({ x: hx + hw * 0.55 + rand(-10, 10), y: hy + hh * 0.5 + rand(-7, 7), vx: rand(-30, 30), vy: rand(-30, 30), l: 0.4 });
+  c.font = '700 8px system-ui'; c.fillStyle = 'rgba(255,255,255,.8)'; c.textAlign = 'center'; c.textBaseline = 'bottom';
+  c.fillText(`🔩 ${fModel().name} · ${nf0.format(fRate('asm') * 3600)}/h`, hx + hw / 2, hy - 1);
+  // Lager rechts
+  const yx = 342, yw = 52, cols = 2, rows = 7, cells = cols * rows, full = Math.round(Math.min(1, f.stock / fCap()) * cells);
   c.fillStyle = '#26313b'; c.fillRect(yx, hy, yw, hh);
-  for (let i = 0; i < cells; i++) { const gx = yx + yw * (0.27 + 0.46 * (i % cols)), gy = hy + hh * (0.08 + 0.155 * Math.floor(i / cols));
-    c.strokeStyle = 'rgba(255,255,255,.08)'; c.strokeRect(gx - yw * 0.2, gy - hh * 0.07, yw * 0.4, hh * 0.14);
-    if (i < full) fTurbineTop(c, gx, gy, k * 0.75, 4, 0.3); }
-  c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(`🏬 ${nf0.format(Math.floor(f.stock))}/${fCap()}`, yx + yw / 2, hy - 2); c.textAlign = 'left';
-  // Lkw: Material kommt, verkaufte Turbinen fahren ab
-  if (now >= fab.nextMat && LANES.some(([key]) => fRunning(key))) { fab.trucks.push({ x: -40 * k, dir: 1, load: 'mat', stop: W * 0.07 }); fab.nextMat = now + 7000; }
-  if (fab.lastStock !== null && f.stock < fab.lastStock - 0.5) fab.trucks.push({ x: W * 0.92, dir: -1, load: 'turb' }); // Verkauf: Lkw fährt vom Lager nach links weg
+  for (let i = 0; i < cells; i++) { const gx = yx + yw * (0.27 + 0.46 * (i % cols)), gy = hy + 18 + 31 * Math.floor(i / cols);
+    c.strokeStyle = 'rgba(255,255,255,.08)'; c.strokeRect(gx - 11, gy - 13, 22, 26); if (i < full) fTurbineTop(c, gx, gy, 0.8, 4, 0.3); }
+  c.fillStyle = 'rgba(255,255,255,.8)'; c.textAlign = 'center'; c.fillText(`🏬 ${nf0.format(Math.floor(f.stock))}/${fCap()}`, yx + yw / 2, hy - 1);
+  if (f.order) { c.fillStyle = 'rgba(47,128,208,.92)'; c.fillRect(yx, hy + hh - 16, yw, 14); c.fillStyle = '#fff'; c.font = '800 7px system-ui'; c.textBaseline = 'middle'; c.fillText(`📦 ${Math.min(f.order.need, Math.floor(f.stock))}/${f.order.need}`, yx + yw / 2, hy + hh - 9); }
+  // Hallenwand unten mit Toren
+  c.fillStyle = '#11161b'; c.fillRect(2, WALL_Y - 2, VW - 4, 4);
+  c.fillStyle = '#5d646b'; c.fillRect(14, WALL_Y - 2, 32, 4); c.fillRect(352, WALL_Y - 2, 38, 4); c.fillRect(205, WALL_Y - 2, 14, 4);
+  // Leute, Stapler, Putzkraft, Raucher, Besucher
+  fStepAgents(c, now, dt);
+  // Dialog-Szene
+  if (now > fab.nextScene && !fab.scene) { fStartScene(); fab.nextScene = now + rand(22000, 45000); }
+  fStepScene(now, dt);
+  if (fab.scene) { const w = fab.scene.w; fPerson(c, w.x, w.y, { id: 'visitor', shirt: w.shirt, helm: w.helm, vest: true, dir: w.dir, walk: fab.scene.i < 0 || fab.scene.i >= fab.scene.lines.length ? w.step : 0 });
+    if (fab.scene.i >= fab.scene.lines.length && w.speed > 40) { c.fillStyle = '#7ec8ff'; c.beginPath(); c.arc(w.x + 5, w.y - 6, 1.4, 0, 7); c.fill(); } }
+  // Partikel: Funken, Rauch, Dampf
+  fab.sparks = fab.sparks.filter(p => (p.l -= dt) > 0).slice(-80);
+  for (const p of fab.sparks) { p.x += p.vx * dt; p.y += p.vy * dt; c.fillStyle = `rgba(255,${180 + 70 * p.l},80,${Math.min(1, p.l * 2.5)})`; c.fillRect(p.x, p.y, 1.4, 1.4); }
+  fab.puffs = fab.puffs.filter(p => (p.l -= dt) > 0).slice(-60);
+  for (const p of fab.puffs) { p.y -= dt * 6; p.x += dt * 2; p.r += dt * 2.2; c.fillStyle = p.dark ? `rgba(30,30,30,${p.l * 0.22})` : `rgba(235,235,235,${Math.min(0.6, p.l * (p.white ? 0.25 : 0.28))})`; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 7); c.fill(); }
+  // Lkw auf der Straße
+  if (now >= fab.nextMat && LANES.some(([key]) => fRunning(key))) { fab.trucks.push({ x: -30, dir: 1, load: 'mat', stop: 30, y: 464 }); fab.nextMat = now + 9000; }
+  if (fab.lastStock !== null && f.stock < fab.lastStock - 0.5) fab.trucks.push({ x: 371, dir: 1, load: 'turb', y: 486 });
   fab.lastStock = f.stock;
-  fab.trucks = fab.trucks.filter(tr => tr.x < W + 60 * k && tr.x > -60 * k);
+  fab.trucks = fab.trucks.filter(tr => tr.x < VW + 40 && tr.x > -40).slice(-10);
   for (const tr of fab.trucks) {
-    if (tr.stop !== undefined && tr.x >= tr.stop && !tr.wait) tr.wait = now + 1500;
-    if (!tr.wait || now > tr.wait) tr.x += dt * 90 * k * tr.dir; else if (tr.load === 'mat' && now > tr.wait - 200) tr.load = null;
-    fTruck(c, tr.x, H * (tr.load === 'turb' ? 0.95 : 0.87), k * 1.1, tr.dir, tr.load);
+    if (tr.stop !== undefined && tr.x >= tr.stop && !tr.wait) tr.wait = now + 1800;
+    if (!tr.wait || now > tr.wait) tr.x += dt * 55 * tr.dir; else if (tr.load === 'mat' && now > tr.wait - 300) tr.load = null;
+    fTruck(c, tr.x, tr.y, tr.dir, tr.load); fab.hits.push({ x: tr.x, y: tr.y, r: 16, id: 'truck' });
   }
-  if (fab.trucks.length > 12) fab.trucks.splice(0, fab.trucks.length - 12);
+  // Sprechblasen: Dialog und angetippte Leute
+  const sc = fab.scene;
+  if (sc && sc.i >= 0 && sc.i < sc.lines.length) { const [who, text, mood] = sc.lines[sc.i], dx = sc.o.x + sc.o.w / 2;
+    if (who === 'm') fBubble(dx, 28, { text, mood }); else fBubble(sc.w.x, sc.w.y, { text, mood }); }
+  for (const [id, s] of fab.says) { if (now > s.until) { fab.says.delete(id); continue; }
+    const h = fab.hits.find(h => h.id === id); if (h) fBubble(h.x, h.y - (id.startsWith('office') ? 30 : 0), s); }
+  fDrawBubbles(c, now);
+  c.restore();
 }
+// Antippen: Leute reden, Büros rufen jemanden zum Gespräch
+const FQUIPS = {
+  w: ['Noch 3 Stunden bis Feierabend.', 'Wer hat meinen Schraubenschlüssel?', 'Läuft!', 'Ich mach das hier seit 20 Jahren.', 'Pssst, der Chef guckt!', 'Haben wir schon Mittag?', 'Drei Blätter, ein Turm, eine Gondel. Jeden Tag.'],
+  broken: ['Hat jemand den Reset-Knopf gesehen?', 'Das war ich nicht!', 'Aus und wieder an?'],
+  smoke: ['Nur noch eine!', 'Ich hör ab Montag auf.', 'Hast du mal Feuer?', 'Hast du gehört? Bolte hat wieder rumgebrüllt.'],
+  cleaner: ['Nicht über meinen frisch gewischten Boden!', 'Ich seh alles. ALLES.', 'Wer war das mit dem Kaffeefleck?!'],
+  eat: ['Schnitzel ist aus.', 'Mmmh, Currywurst!', 'Der Kaffee hier ist besser als zu Hause.', 'Pause ist heilig.'],
+  vip: ['Ich will auch eine in Gold!', 'Und das hier kann alles fliegen?'],
+  coffee: ['☕ Blubb … blubb …', '☕ Bitte Wasser nachfüllen.', '☕ *zisch*'],
+  fork: ['🚜 Piep … piep … piep …', '🚜 Vorsicht, Stapler!'],
+  truck: ['🚚 Tüüüt!', '🚚 Ladung gesichert!'],
+  mgr: { chef: ['Zahlen! Ich will Zahlen sehen!', 'Wer hat meinen Parkplatz besetzt?!', 'Ich hab das alles aufgebaut!'],
+    sales: ['Ich verkauf dir auch Wind in Dosen.', 'Der Kunde ist König. Meistens.'],
+    pm: ['ENGPASS! ÜBERALL ENGPASS!', 'Takt! Takt! Takt!'], werk: ['Sicherheit geht vor. Und dann Tempo.', 'Wer hat die Brandschutztür offen gelassen?!'] },
+};
+fcv.addEventListener('pointerdown', e => {
+  if (!fabView) return;
+  const r = fcv.getBoundingClientRect(), x = (e.clientX - r.left - fab.ox) / fab.k, y = (e.clientY - r.top - fab.oy) / fab.k;
+  let best = null, bd = 1e9;
+  for (const h of fab.hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < h.r && d < bd) { best = h; bd = d; } }
+  if (!best) return;
+  const id = best.id, [kind, a, b] = id.split(':');
+  if (kind === 'office') {
+    if (!fHired(a)) { fSay(id, `Büro frei – stell ${fOffice(a).who} unten ein!`, 2500); return; }
+    if (S.fab[a] !== 2 && fStartScene(a)) { fSay(id, pickOne(['Schick mir mal einen rein!', 'Wer stört?!', 'Herein!']), 2200, 'yell'); ping(523); }
+    else fSay('mgr:' + a, pickOne(FQUIPS.mgr[a]), 2600);
+    return;
+  }
+  const broken = kind === 'w' && fEv('stoer') && S.fab.ev.line === a;
+  const text = kind === 'mgr' ? pickOne(FQUIPS.mgr[a]) : kind === 'w' ? pickOne(broken ? FQUIPS.broken : FQUIPS.w) : kind === 'smoke' ? pickOne(FQUIPS.smoke)
+    : kind === 'eat' ? pickOne(FQUIPS.eat) : pickOne(FQUIPS[kind] || ['…']);
+  fSay(id, text, 2600, kind === 'mgr' && a === 'pm' ? 'yell' : kind === 'w' || kind === 'smoke' ? 'think' : '');
+  if (kind === 'truck') ping(330);
+});
 let W = 0, H = 0;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2), r = cv.getBoundingClientRect();
