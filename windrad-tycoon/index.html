@@ -600,10 +600,11 @@ function fabTick(dt, now, quiet) {
     if (t === 'streik') { f.ev = { type: 'streikt', until: now + FEVENTS.streikt.dur * 1000, line: null }; fNote('🪧 Kein Bonus – die Belegschaft streikt!'); } }
   if (!f.ev && now >= f.nextEvAt) {
     const r = Math.random(), pStoer = 0.5 * (1 - 0.2 * f.safety) * (1 - 0.02 * f.kantine);
-    const type = r < pStoer ? 'stoer' : r < pStoer + 0.2 ? 'vip' : r < pStoer + 0.35 ? 'streik' : 'stahl';
-    f.ev = { type, until: now + FEVENTS[type].dur * 1000, line: type === 'stoer' ? pickOne(Object.keys(FLINES)) : null };
-    fNote(type === 'stoer' ? `🔥 Störung an der ${FLINES[f.ev.line].short}-Linie!` : FEVENTS[type].label);
-    f.nextEvAt = now + rand(90, 200) * 1000;
+    // feste Anteile: was Sicherheit/Kantine an Störungen einsparen, wird zu ruhigen Phasen (nicht zu Stahl-Schocks)
+    const type = r < pStoer ? 'stoer' : r < pStoer + 0.2 ? 'vip' : r < pStoer + 0.35 ? 'streik' : r < pStoer + 0.5 ? 'stahl' : null;
+    if (type) { f.ev = { type, until: now + FEVENTS[type].dur * 1000, line: type === 'stoer' ? pickOne(Object.keys(FLINES)) : null };
+      fNote(type === 'stoer' ? `🔥 Störung an der ${FLINES[f.ev.line].short}-Linie!` : FEVENTS[type].label); }
+    f.nextEvAt = now + (type ? FEVENTS[type].dur * 1000 : 0) + rand(90, 200) * 1000; // Pause zählt erst ab Ende des Ereignisses
   }
   if (f.werk === 1 && fEv('stoer', now)) fRepair(true);
   if (f.werk === 1 && fEv('streik', now)) fPayBonus(true, now); // Werksleiterin verhandelt
@@ -649,7 +650,7 @@ const RIVALS = [
 ];
 const RIVAL_T = 1800;                                // Bürgerbeteiligung: 10 % der Erlöse an die Anwohner       // einmalige Upgrades (Stufe 0/1)               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
 const MGR = {
-  build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Speicher, Elektrolyseure (mit H₂-Händler), Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
+  build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Speicher, Elektrolyseure (mit H₂-Händler), Solarfelder, Besucherzentren, Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
   trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch in Paketen ab 100 kg, sobald der Preis über 3 €/kg liegt', cost: 30000 },
   jobs:  { name: '📋 Disponent', desc: 'Nimmt automatisch den leichtesten Lieferauftrag an', cost: 40000 },
   repair: { name: '🔧 Werkstattleiter', desc: 'Repariert Defekte sofort und wartet abgenutzte Turbinen im idealen Moment: bei Flaute, Vereisung oder billigem Strom, nie kurz vor einem Sturm. Ab 50 % Zustand sofort', cost: 60000 },
