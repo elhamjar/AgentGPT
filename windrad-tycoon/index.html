@@ -276,6 +276,7 @@
     <div class="stat"><small>Einnahmen</small><b id="fIncome">–</b></div>
     <div class="stat"><small>Lager</small><b id="fStock">–</b></div>
   </div>
+  <canvas id="fabCv" aria-label="Fabrikhalle von oben"></canvas>
   <main>
     <div class="info">🏭 <b>Deine Turbinenfabrik</b> – eigenes Kapital, läuft immer mit (auch im Windpark und offline). Drei Linien fertigen Bauteile aus zugekauftem Material, die Endmontage macht daraus Turbinen (3 Blätter + Turm + Gondel). Die langsamste Linie bestimmt das Tempo.</div>
     <div class="info" id="fMarket"></div>
@@ -1435,7 +1436,7 @@ $('sound').addEventListener('click', act(() => { S.sound = !S.sound; }));
 $('modeBtn').addEventListener('click', act(() => {
   fabView = !fabView; $('parkMode').hidden = fabView; $('fabMode').hidden = !fabView;
   $('modeBtn').textContent = fabView ? '🌬' : '🏭'; scrollTo(0, 0);
-  if (!fabView) resize(); // Leinwand war versteckt
+  if (!fabView) resize(); else fresize(); // Leinwand war versteckt
 }));
 $('fSell').addEventListener('click', act(() => fSell(false)));
 $('fabMode').addEventListener('click', act(e => {
@@ -1955,6 +1956,134 @@ function drawSeries(el, data, n, label, mark) {
 
 // ===== Grafik =====
 const cv = $('sea'), ctx = cv.getContext('2d');
+const fcv = $('fabCv'), fctx = fcv.getContext('2d');
+let FW = 0, FH = 0;
+function fresize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), r = fcv.getBoundingClientRect();
+  FW = r.width; FH = r.height; fcv.width = Math.round(FW * dpr); fcv.height = Math.round(FH * dpr);
+  fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+// ===== Fabrik aus der Vogelperspektive (nur Anzeige) =====
+const fab = { phase: { blade: 0, tower: 0, nacelle: 0 }, arm: 0, crane: 0, trucks: [], lastStock: null, nextMat: 0, sparks: [] };
+const LANES = [['blade', 0.2], ['tower', 0.42], ['nacelle', 0.64]];
+function fRunning(k) {
+  const f = S.fab;
+  if (k === 'asm') return f.parts.blade >= 3 && f.parts.tower >= 1 && f.parts.nacelle >= 1 && f.stock < fCap() - 0.01;
+  return f.parts[k] < fBuf(k) - 0.01 && f.money >= FLINES[k].mat;
+}
+function fItem(c, k, x, y, s) { // Bauteil von oben
+  c.save(); c.translate(x, y);
+  if (k === 'blade') { c.fillStyle = '#eef3f6'; c.beginPath(); c.moveTo(-9 * s, -2 * s); c.quadraticCurveTo(0, -4.5 * s, 10 * s, -0.6 * s); c.lineTo(10 * s, 0.6 * s); c.quadraticCurveTo(0, 2.5 * s, -9 * s, 2 * s); c.fill();
+    c.fillStyle = '#9fb0bb'; c.fillRect(-10 * s, -2 * s, 2 * s, 4 * s); }
+  else if (k === 'tower') { c.fillStyle = '#c9d2d9'; c.fillRect(-7 * s, -3.2 * s, 14 * s, 6.4 * s); c.fillStyle = '#e7edf1'; c.fillRect(-7 * s, -3.2 * s, 14 * s, 2 * s);
+    c.strokeStyle = '#7d8b95'; c.lineWidth = 1; c.beginPath(); c.ellipse(7 * s, 0, 1.4 * s, 3.2 * s, 0, 0, 7); c.stroke(); }
+  else if (k === 'nacelle') { c.fillStyle = '#f2f5f7'; c.beginPath(); c.roundRect(-6 * s, -3.5 * s, 12 * s, 7 * s, 2 * s); c.fill();
+    c.fillStyle = '#ffc63a'; c.fillRect(-6 * s, -0.6 * s, 12 * s, 1.2 * s); c.fillStyle = '#8c9aa4'; c.fillRect(-1.5 * s, -2.2 * s, 3 * s, 1.2 * s); }
+  c.restore();
+}
+function fTurbineTop(c, x, y, s, parts, rot) { // Turbine von oben: Turmfuß, Gondel, drei Blätter
+  c.save(); c.translate(x, y);
+  c.fillStyle = '#9aa7b0'; c.beginPath(); c.arc(0, 0, 4 * s, 0, 7); c.fill();
+  if (parts >= 1) { c.fillStyle = '#eef3f6'; c.beginPath(); c.roundRect(-3 * s, -2.6 * s, 10 * s, 5.2 * s, 1.5 * s); c.fill(); c.fillStyle = '#ffc63a'; c.fillRect(-3 * s, -0.4 * s, 10 * s, 0.8 * s); }
+  c.translate(-3.5 * s, 0); c.rotate(rot);
+  for (let i = 0; i < Math.min(3, Math.max(0, parts - 1)); i++) { c.rotate(Math.PI * 2 / 3); c.fillStyle = '#ffffff';
+    c.beginPath(); c.moveTo(-1.2 * s, 0); c.quadraticCurveTo(-2 * s, -8 * s, 0, -15 * s); c.quadraticCurveTo(1.4 * s, -8 * s, 1.2 * s, 0); c.fill(); }
+  if (parts >= 2) { c.fillStyle = '#d7dee3'; c.beginPath(); c.arc(0, 0, 1.6 * s, 0, 7); c.fill(); }
+  c.restore();
+}
+function fTruck(c, x, y, s, dir, load) {
+  c.save(); c.translate(x, y); c.scale(dir, 1);
+  c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(-15 * s, -4 * s, 32 * s, 10 * s);
+  c.fillStyle = '#dfe6ea'; c.fillRect(-16 * s, -5 * s, 24 * s, 10 * s); // Auflieger
+  c.fillStyle = load === 'mat' ? '#8a6a45' : '#ffc63a'; if (load) c.fillRect(-14 * s, -3.5 * s, 20 * s, 7 * s);
+  if (load === 'turb') { c.fillStyle = '#fff'; c.fillRect(-14 * s, -0.6 * s, 20 * s, 1.2 * s); }
+  c.fillStyle = '#2f80d0'; c.beginPath(); c.roundRect(9 * s, -4.5 * s, 7 * s, 9 * s, 1.5 * s); c.fill(); // Führerhaus
+  c.fillStyle = '#bfe3ff'; c.fillRect(14 * s, -3.5 * s, 1.5 * s, 7 * s);
+  c.restore();
+}
+function drawFab(dt, t) {
+  const c = fctx, W = FW, H = FH, f = S.fab, k = Math.min(H / 300, W / 390), now = Date.now(), bn = fBottleneck();
+  if (!W) return;
+  // Hallenboden mit Fliesenraster und Sicherheitsmarkierungen
+  c.fillStyle = '#2b3743'; c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(255,255,255,.04)'; c.lineWidth = 1;
+  for (let x = 0; x < W; x += 24 * k) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H * 0.82); c.stroke(); }
+  for (let y = 0; y < H * 0.82; y += 24 * k) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  // Straße unten
+  c.fillStyle = '#20262c'; c.fillRect(0, H * 0.82, W, H * 0.18);
+  c.strokeStyle = '#d8dde0'; c.setLineDash([12 * k, 10 * k]); c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, H * 0.91); c.lineTo(W, H * 0.91); c.stroke(); c.setLineDash([]);
+  c.fillStyle = '#ffc63a'; c.fillRect(0, H * 0.815, W, 2);
+  // Anlieferung links: Paletten je nach Kapital
+  const dockX = W * 0.02, dockW = W * 0.1;
+  c.fillStyle = '#34414e'; c.fillRect(dockX, H * 0.08, dockW, H * 0.7);
+  c.strokeStyle = '#ffc63a'; c.setLineDash([4, 4]); c.strokeRect(dockX, H * 0.08, dockW, H * 0.7); c.setLineDash([]);
+  const pallets = Math.min(9, Math.ceil(Math.log10(1 + Math.max(0, f.money)) * 1.3));
+  for (let i = 0; i < pallets; i++) { const px = dockX + dockW * 0.18 + (i % 2) * dockW * 0.4, py = H * 0.12 + Math.floor(i / 2) * H * 0.13;
+    c.fillStyle = '#8a6a45'; c.fillRect(px, py, dockW * 0.32, H * 0.09); c.strokeStyle = '#5d4630'; c.strokeRect(px, py, dockW * 0.32, H * 0.09); }
+  // Förderbänder
+  const x0 = W * 0.15, x1 = W * 0.6, bw = Math.max(14, H * 0.075);
+  for (const [key, fy] of LANES) {
+    const y = H * fy, run = fRunning(key), rate = fRate(key) * 60, sp = 26 * k * (1 + Math.log10(1 + rate));
+    if (run) fab.phase[key] += dt * sp;
+    c.fillStyle = '#161c22'; c.fillRect(x0, y - bw / 2, x1 - x0, bw);
+    c.fillStyle = '#56616b'; c.fillRect(x0, y - bw / 2 - 2, x1 - x0, 2); c.fillRect(x0, y + bw / 2, x1 - x0, 2);
+    c.strokeStyle = 'rgba(255,255,255,.08)'; // Rollen wandern mit
+    for (let x = x0 + (fab.phase[key] % (8 * k)); x < x1; x += 8 * k) { c.beginPath(); c.moveTo(x, y - bw / 2); c.lineTo(x, y + bw / 2); c.stroke(); }
+    // Bauteile: Abstand fest, Füllung zeigt den Puffer
+    const gap = 30 * k, fill = Math.min(1, f.parts[key] / fBuf(key)), n = Math.floor((x1 - x0) / gap);
+    for (let i = 0; i < n; i++) {
+      let x = x0 + ((i * gap + fab.phase[key]) % (x1 - x0));
+      if (!run && fill > 0.95) x = x1 - 14 * k - (i % n) * gap; // Stau am Bandende
+      if (i / n > Math.max(fill, run ? 0.35 : 0)) continue;
+      fItem(c, key, x, y, k * 1.05);
+    }
+    // Roboterarm am Bandanfang
+    const ax = x0 - 4 * k, ay = y - bw * 0.9, ang = run ? Math.sin(t / 260 + fy * 9) * 0.9 : 0.4;
+    c.fillStyle = '#e8772e'; c.beginPath(); c.arc(ax, ay, 6 * k, 0, 7); c.fill();
+    c.strokeStyle = '#ff9a4d'; c.lineWidth = 4 * k; c.lineCap = 'round';
+    const ex = ax + Math.cos(ang) * 14 * k, ey = ay + Math.sin(ang + 1) * 10 * k;
+    c.beginPath(); c.moveTo(ax, ay); c.lineTo(ex, ey); c.lineTo(ex + 8 * k, ey + 4 * k); c.stroke(); c.lineCap = 'butt';
+    // Beschriftung + Statuslampe (rot blinkend = Engpass, grau = steht)
+    c.font = `600 ${Math.max(9, 10 * k)}px system-ui, sans-serif`; c.fillStyle = 'rgba(255,255,255,.75)'; c.textBaseline = 'bottom';
+    c.fillText(`${FLINES[key].name}  ${nfMax1.format(rate)}/min`, x0 + 22 * k, y - bw / 2 - 3);
+    const lampOn = key === bn ? t % 900 < 450 : run;
+    c.fillStyle = key === bn ? (lampOn ? '#ff3b3b' : '#5a1f1f') : run ? '#3bd16f' : '#6b7680';
+    c.beginPath(); c.arc(x1 - 6 * k, y - bw / 2 - 8 * k, 3.5 * k, 0, 7); c.fill();
+  }
+  // Montagehalle mit Portalkran
+  const hx = W * 0.63, hy = H * 0.08, hw = W * 0.21, hh = H * 0.7, asm = fRunning('asm');
+  c.fillStyle = '#1f2a34'; c.fillRect(hx, hy, hw, hh);
+  c.strokeStyle = '#ffc63a'; c.lineWidth = 2; c.setLineDash([6, 4]); c.strokeRect(hx + 3, hy + 3, hw - 6, hh - 6); c.setLineDash([]);
+  if (asm) fab.crane += dt * 0.9;
+  const prog = f.stock >= fCap() - 0.01 ? 4 : Math.floor((f.stock % 1) * 5); // 0..4 Teile montiert
+  fTurbineTop(c, hx + hw * 0.55, hy + hh * 0.5, k * 2.1, prog, now / 3000);
+  const cy = hy + hh * (0.5 + 0.38 * Math.sin(fab.crane));
+  c.fillStyle = '#e8b22e'; c.fillRect(hx, cy - 3 * k, hw, 6 * k); // Kranbrücke
+  c.fillStyle = '#3a3f44'; c.fillRect(hx + hw * 0.5 + Math.sin(fab.crane * 1.7) * hw * 0.3 - 5 * k, cy - 5 * k, 10 * k, 10 * k); // Laufkatze
+  c.fillStyle = '#56616b'; c.fillRect(hx - 2, hy, 3, hh); c.fillRect(hx + hw - 1, hy, 3, hh); // Kranschienen
+  if (asm && Math.random() < dt * 30) fab.sparks.push({ x: hx + hw * 0.5 + (Math.random() - 0.5) * 20 * k, y: hy + hh * 0.5 + (Math.random() - 0.5) * 14 * k, vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60, l: 0.4 });
+  fab.sparks = fab.sparks.filter(p => (p.l -= dt) > 0);
+  for (const p of fab.sparks) { p.x += p.vx * dt; p.y += p.vy * dt; c.fillStyle = `rgba(255,${180 + 70 * p.l},80,${p.l * 2})`; c.fillRect(p.x, p.y, 2, 2); }
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.textBaseline = 'bottom'; c.textAlign = 'center'; c.fillText(`🔩 ${nfMax1.format(fRate('asm') * 60)}/min`, hx + hw / 2, hy - 2);
+  // Lager rechts: fertige Turbinen im Raster
+  const yx = W * 0.86, yw = W * 0.12, cols = 2, rows = 6, cells = cols * rows, full = Math.round(Math.min(1, f.stock / fCap()) * cells);
+  c.fillStyle = '#26313b'; c.fillRect(yx, hy, yw, hh);
+  for (let i = 0; i < cells; i++) { const gx = yx + yw * (0.27 + 0.46 * (i % cols)), gy = hy + hh * (0.08 + 0.155 * Math.floor(i / cols));
+    c.strokeStyle = 'rgba(255,255,255,.08)'; c.strokeRect(gx - yw * 0.2, gy - hh * 0.07, yw * 0.4, hh * 0.14);
+    if (i < full) fTurbineTop(c, gx, gy, k * 0.75, 4, 0.3); }
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(`🏬 ${nf0.format(Math.floor(f.stock))}/${fCap()}`, yx + yw / 2, hy - 2); c.textAlign = 'left';
+  // Lkw: Material kommt, verkaufte Turbinen fahren ab
+  if (now >= fab.nextMat && LANES.some(([key]) => fRunning(key))) { fab.trucks.push({ x: -40 * k, dir: 1, load: 'mat', stop: W * 0.07 }); fab.nextMat = now + 7000; }
+  if (fab.lastStock !== null && f.stock < fab.lastStock - 0.5) fab.trucks.push({ x: W * 0.92, dir: -1, load: 'turb' }); // Verkauf: Lkw fährt vom Lager nach links weg
+  fab.lastStock = f.stock;
+  fab.trucks = fab.trucks.filter(tr => tr.x < W + 60 * k && tr.x > -60 * k);
+  for (const tr of fab.trucks) {
+    if (tr.stop !== undefined && tr.x >= tr.stop && !tr.wait) tr.wait = now + 1500;
+    if (!tr.wait || now > tr.wait) tr.x += dt * 90 * k * tr.dir; else if (tr.load === 'mat' && now > tr.wait - 200) tr.load = null;
+    fTruck(c, tr.x, H * (tr.load === 'turb' ? 0.95 : 0.87), k * 1.1, tr.dir, tr.load);
+  }
+  if (fab.trucks.length > 12) fab.trucks.splice(0, fab.trucks.length - 12);
+}
 let W = 0, H = 0;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2), r = cv.getBoundingClientRect();
@@ -1962,7 +2091,7 @@ function resize() {
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
-addEventListener('resize', resize);
+addEventListener('resize', () => { resize(); if (fabView) fresize(); });
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const mix = (a, b, f) => a.map((x, i) => Math.round(x + (b[i] - x) * f));
@@ -2309,7 +2438,7 @@ function frame(t) {
   const now = Date.now(), dt = Math.min((t - lastFrame) / 1000, 0.1);
   lastFrame = t;
   tick(now);
-  if (!fabView) draw(dt, t);
+  if (!fabView) draw(dt, t); else drawFab(dt, t);
   updateAudio(P().wind, t);
   if (t - lastHist > 10000) { // Einnahmen alle 10 s für die Info-Kurve
     HIST.push(Object.keys(S.sites).reduce((a, k) => a + (flow[k]?.eps || 0), 0)); if (HIST.length > 60) HIST.shift(); lastHist = t;
