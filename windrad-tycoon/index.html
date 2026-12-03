@@ -279,13 +279,14 @@
   </div>
   <canvas id="fabCv" aria-label="Fabrikhalle von oben"></canvas>
   <main>
-    <div class="info">🏭 <b>Deine Turbinenfabrik</b> – eigenes Kapital, läuft immer mit (auch im Windpark und offline). Drei Linien fertigen Bauteile aus zugekauftem Material, die Endmontage macht daraus Turbinen (3 Blätter + Turm + Gondel). Die langsamste Linie bestimmt das Tempo. <i>Tipp: Tippe auf Leute und Büros in der Halle!</i></div>
+    <div class="info">🏭 <b>Deine Turbinenfabrik</b> – eigenes Kapital, läuft immer mit (auch im Windpark und offline). Drei Linien fertigen Bauteile aus zugekauftem Material, die Endmontage macht daraus Turbinen (3 Blätter + Turm + Gondel). Die langsamste Linie bestimmt das Tempo, fertige Turbinen werden automatisch verkauft. Alle paar Stufen kommt ein Meilenstein (×2 Tempo). <i>Tipp: Tippe auf Leute und Büros in der Halle!</i></div>
     <div class="info" id="fEvent"></div>
+    <button id="fBoost" data-f="boost" style="width:100%;margin-top:8px"></button>
     <div class="info" id="fMarket"></div>
-    <button id="fSell" style="width:100%;margin-top:8px"></button>
     <h2>📦 Großauftrag</h2>
     <div class="info" id="fOrder"></div>
     <h2>Produktion</h2>
+    <div id="fBulk" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px"></div>
     <div id="fLines" style="display:flex;flex-direction:column;gap:10px"></div>
     <h2>🚀 Turbinenmodell</h2>
     <div class="info" id="fModel"></div>
@@ -293,6 +294,10 @@
     <div id="fUps" style="display:flex;flex-direction:column;gap:10px"></div>
     <h2>👔 Management &amp; Personal</h2>
     <div id="fMgr" style="display:flex;flex-direction:column;gap:10px"></div>
+    <h2>🏆 Meilensteine</h2>
+    <div class="info" id="fMs"></div>
+    <h2>🏗 Neues Werk gründen</h2>
+    <div class="info" id="fPres"></div>
     <h2>📰 Flurfunk</h2>
     <div class="info" id="fLog"></div>
     <h2>🔗 Verbindung zum Windpark</h2>
@@ -426,72 +431,95 @@ function openDoor(n) {
   S.money += g; if (n === 24) S.kh += 3;
   toast(`🎄 Türchen ${n}: +${fmtMoney(g)}${n === 24 ? ' und 3 ⭐ Know-how – frohe Weihnachten!' : ''}`); ping(1318); confetti();
 }
-// ===== Turbinenfabrik: eigener Modus mit eigenem Kapital, läuft immer mit =====
-// Größenordnungen wie in echt: ~1 Mio. € je MW Verkaufspreis, Material ~2/3 davon (Blatt ~7 %, Turm ~13 %, Gondel ~32 %)
+// ===== Turbinenfabrik: eigener Idle-Modus mit eigenem Kapital, läuft immer mit =====
+// Preise in echter Größenordnung (~1 Mio. € je MW, Material ~die Hälfte davon), Fortschritt wie im Idle-Spiel:
+// billige Stufen, Meilensteine verdoppeln das Tempo, Neugründung bringt dauerhafte Patente
 const FLINES = {
-  blade:   { name: '🪶 Rotorblätter', short: 'Blätter',  rate: 0.15, share: 0.07, cost: 3e6, per: 3, crew: 'Laminierer' },
-  tower:   { name: '🗼 Turmsegmente', short: 'Türme',    rate: 0.05, share: 0.13, cost: 5e6, per: 1, crew: 'Schweißer' },
-  nacelle: { name: '⚙️ Gondeln',      short: 'Gondeln',  rate: 0.05, share: 0.32, cost: 8e6, per: 1, crew: 'Mechatroniker' },
+  blade:   { name: '🪶 Rotorblätter', short: 'Blätter',  rate: 0.15, share: 0.05, cost: 3e6, per: 3, crew: 'Laminierer' },
+  tower:   { name: '🗼 Turmsegmente', short: 'Türme',    rate: 0.05, share: 0.10, cost: 5e6, per: 1, crew: 'Schweißer' },
+  nacelle: { name: '⚙️ Gondeln',      short: 'Gondeln',  rate: 0.05, share: 0.25, cost: 8e6, per: 1, crew: 'Mechatroniker' },
   asm:     { name: '🔩 Endmontage',   short: 'Montage',  rate: 0.05, share: 0,    cost: 1e7, per: 1, crew: 'Monteure' },
 };
+const FGROW = 1.15, FMILE = [10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 3000]; // je Meilenstein ×2 Tempo für die Linie
 const FMODELS = [ // Turbinenmodelle: größer = teurer verkauft, Material wächst mit
   { name: 'WT-3', mw: 3, cost: 0 }, { name: 'WT-5', mw: 5, cost: 6e7 }, { name: 'WT-8', mw: 8, cost: 4e8 },
   { name: 'WT-12', mw: 12, cost: 2.5e9 }, { name: 'WT-15', mw: 15, cost: 1.2e10 }, { name: 'WT-20 Offshore-Riese', mw: 20, cost: 6e10 },
+  { name: 'WT-26 Floating', mw: 26, cost: 5e11 }, { name: 'WT-30 Rekordrad', mw: 30, cost: 5e12 },
 ];
 const FUPS = {
-  lager:   { name: '🏬 Lagerhalle',          max: 30, cost: l => 5e6 * 2.2 ** l,  desc: l => `Platz für ${10 * (l + 2)} statt ${10 * (l + 1)} Turbinen, größere Teile-Puffer` },
-  mkt:     { name: '📣 Marketing',           max: 20, cost: l => 1e7 * 2.4 ** l,  desc: () => '+10 % Verkaufspreis je Stufe' },
+  lager:   { name: '🏬 Lagerhalle',          max: 30, cost: l => 5e6 * 2.2 ** l,   desc: l => `Platz für ${10 * (l + 2)} statt ${10 * (l + 1)} Turbinen: größere Großaufträge und Teile-Puffer` },
+  mkt:     { name: '📣 Marketing',           max: 50, cost: l => 1e7 * 2.1 ** l,   desc: () => '+10 % Verkaufspreis je Stufe' },
+  qk:      { name: '🔍 Qualitätskontrolle',  max: 25, cost: l => 3e7 * 2.3 ** l,   desc: () => '+5 % Verkaufspreis je Stufe' },
   buy:     { name: '🤝 Lieferantenverträge', max: 10, cost: l => 1.2e7 * 2.5 ** l, desc: () => '−4 % Materialkosten je Stufe' },
-  auto:    { name: '🤖 Automatisierung',     max: 8,  cost: l => 1.5e7 * 2.6 ** l, desc: () => '+5 % Tempo und −10 % Personalkosten je Stufe' },
-  kantine: { name: '☕ Kantine & Kaffee',     max: 15, cost: l => 4e6 * 2.3 ** l,  desc: () => '+4 % Tempo je Stufe, zufriedene Leute (weniger Störungen)' },
-  safety:  { name: '🦺 Instandhaltung',      max: 4,  cost: l => 6e6 * 3 ** l,    desc: () => '−20 % Maschinenstörungen je Stufe' },
-  svc:     { name: '🛠 Serviceabteilung',    max: 30, cost: l => 8e6 * 2.2 ** l,  desc: () => 'Wartungsverträge zahlen +50 % je Stufe' },
+  auto:    { name: '🤖 Automatisierung',     max: 10, cost: l => 1.5e7 * 2.6 ** l, desc: () => '+5 % Tempo und −10 % Personalkosten je Stufe' },
+  kantine: { name: '☕ Kantine & Kaffee',     max: 25, cost: l => 4e6 * 2.2 ** l,   desc: () => '+4 % Tempo je Stufe, zufriedene Leute (weniger Störungen)' },
+  schicht: { name: '🌙 Schichtbetrieb',      max: 2,  cost: l => 2e8 * 25 ** l,    desc: l => `${l ? 'Nachtschicht' : 'Spätschicht'}: ×1,5 Tempo` },
+  safety:  { name: '🦺 Instandhaltung',      max: 4,  cost: l => 6e6 * 3 ** l,     desc: () => '−20 % Maschinenstörungen je Stufe' },
+  svc:     { name: '🛠 Serviceabteilung',    max: 50, cost: l => 8e6 * 2.1 ** l,   desc: () => 'Wartungsverträge zahlen +50 % je Stufe' },
+  hafen:   { name: '⚓ Hafenanschluss',      max: 10, cost: l => 2.5e7 * 2.6 ** l, desc: () => '+20 % Prämie und 5 % öfter Großaufträge je Stufe' },
+  rnd:     { name: '🧪 Entwicklungsabteilung', max: 10, cost: l => 4e7 * 2.5 ** l, desc: () => '−8 % Kosten für neue Modelle je Stufe' },
+  solar:   { name: '☀️ Solardach',           max: 25, cost: l => 1e7 * 2.2 ** l,   desc: () => '+100 % Grundeinnahmen (Ersatzteile & Strom) je Stufe' },
 };
 const FMGR = {
-  sales: { name: '🤝 Vertriebsleiter', who: 'Herr Krämer',  desc: 'Liefert Großaufträge und verkauft, sobald die Nachfrage hoch ist (ab 105 %) oder das Lager fast voll ist', cost: 2e7 },
-  pm:    { name: '👷 Produktionsleiter', who: 'Herr Bolte', desc: 'Baut automatisch die Engpass-Linie aus – höchstens alle 20 s und nur mit Rücklage (Material für ein volles Lager)', cost: 5e7 },
-  werk:  { name: '🧑‍💼 Werksleiterin', who: 'Frau Yilmaz',  desc: 'Lässt Störungen sofort reparieren und kauft Ausbauten und neue Modelle – höchstens alle 20 s und nur mit Rücklage', cost: 8e7 },
+  sales: { name: '🤝 Vertriebsleiter', who: 'Herr Krämer',  desc: 'Verkauft zum vollen Preis statt über Zwischenhändler (−15 %) und liefert Großaufträge automatisch', cost: 2e7 },
+  pm:    { name: '👷 Produktionsleiter', who: 'Herr Bolte', desc: 'Baut alle 5 s die Engpass-Linie aus – mit höchstens der Hälfte des freien Kapitals', cost: 5e7 },
+  werk:  { name: '🧑‍💼 Werksleiterin', who: 'Frau Yilmaz',  desc: 'Repariert Störungen sofort und kauft alle 8 s neue Modelle und Ausbauten – mit höchstens der Hälfte des freien Kapitals', cost: 8e7 },
 };
 const FEVENTS = {
   stoer: { label: '🔥 Maschinenstörung', dur: 90 },
   vip:   { label: '🤵 Großkunde besichtigt das Werk: +25 % Verkaufspreis', dur: 120 },
   stahl: { label: '📈 Stahlpreis-Schock: Material +40 %', dur: 120 },
 };
-const FAB_SVC = 1.5, FAB_BASE = 20000, FAB_WAGE = 500; // Wartungsvertrag €/s je MW, Ersatzteilverkauf €/s (verhindert Sackgasse), Lohn €/s je Mitarbeiter
+const FMS = [100, 1000, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9]; // Meilensteine verkaufte Turbinen (bleiben für immer): je ×1,25 Verkaufspreis
+const FPAT = [ // Freischaltungen durch Patente (Neugründung)
+  { n: 1, d: 'Neues Werk startet mit 150 Mio. € statt 15 Mio. €' }, { n: 3, d: 'Manager bleiben bei der Neugründung' },
+  { n: 5, d: '📣 Ansporn läuft automatisch' }, { n: 10, d: 'Start mit Modell WT-5' },
+  { n: 25, d: 'Alle Linien starten auf Stufe 10' }, { n: 50, d: 'Start mit WT-8 und Lagerhalle Stufe 5' },
+];
+const FAB_SVC = 500, FAB_BASE = 20000, FAB_WAGE = 500, BOOST_S = 30, BOOST_CD = 150; // Wartungsvertrag €/s je MW, Grundeinnahmen €/s (verhindert Sackgasse), Lohn €/s je Mitarbeiter, Ansporn
 const freshFab = (now = Date.now()) => ({ money: 1.5e7, lines: { blade: 1, tower: 1, nacelle: 1, asm: 1 }, parts: { blade: 0, tower: 0, nacelle: 0 },
-  stock: 0, model: 0, lager: 0, mkt: 0, svc: 0, buy: 0, auto: 0, kantine: 0, safety: 0, sales: 0, pm: 0, werk: 0, sold: 0, soldMW: 0, earned: 0,
-  order: null, nextOrderAt: now + 120000, ev: null, nextEvAt: now + 90000 });
+  stock: 0, model: 0, ...Object.fromEntries(Object.keys(FUPS).map(k => [k, 0])), sales: 0, pm: 0, werk: 0, sold: 0, soldMW: 0, earned: 0,
+  allEarned: 0, pat: 0, resets: 0, boostUntil: 0, boostAt: 0, order: null, nextOrderAt: now + 120000, ev: null, nextEvAt: now + 90000 });
 const fModel = () => FMODELS[S.fab.model];
 const fEv = (type, now = Date.now()) => S.fab.ev?.type === type && now < S.fab.ev.until;
-const fSpeed = () => (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto);
-const fLineRate = k => FLINES[k].rate * S.fab.lines[k] * fSpeed() / FLINES[k].per; // in Turbinen-Sätzen je Sekunde
-const fRate = k => fEv('stoer') && S.fab.ev.line === k ? 0 : FLINES[k].rate * S.fab.lines[k] * fSpeed();
+const fBoost = (now = Date.now()) => now < S.fab.boostUntil;
+const fSpeed = (now = Date.now()) => (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto) * 1.5 ** S.fab.schicht * (fBoost(now) ? 2 : 1);
+const fMileN = k => FMILE.filter(m => S.fab.lines[k] >= m).length;
+const fNextMile = k => FMILE.find(m => S.fab.lines[k] < m);
+const fLineRate = k => FLINES[k].rate * S.fab.lines[k] * 2 ** fMileN(k) * fSpeed() / FLINES[k].per; // in Turbinen-Sätzen je Sekunde
+const fRate = (k, now = Date.now()) => fEv('stoer', now) && S.fab.ev.line === k ? 0 : FLINES[k].rate * S.fab.lines[k] * 2 ** fMileN(k) * fSpeed(now);
 const fCap = () => 10 * (S.fab.lager + 1);
 const fBuf = k => FLINES[k].per * 3 * (S.fab.lager + 1); // kleine Teile-Puffer: sonst hortet die erste Linie das ganze Geld
-const fUpCost = k => Math.round(FLINES[k].cost * 1.4 ** (S.fab.lines[k] - 1));
+const fUpCost = (k, n = 1) => Math.round(FLINES[k].cost * FGROW ** (S.fab.lines[k] - 1) * (FGROW ** n - 1) / (FGROW - 1)); // n Stufen auf einmal
+const fMaxBuy = (k, money) => Math.max(0, Math.floor(Math.log(Math.max(0, money) * (FGROW - 1) / (FLINES[k].cost * FGROW ** (S.fab.lines[k] - 1)) + 1) / Math.log(FGROW)));
 const fBase = () => fModel().mw * 1e6;
 const fMat = k => fBase() * FLINES[k].share * (1 - 0.04 * S.fab.buy) * (fEv('stahl') ? 1.4 : 1);
+const fMat1 = () => Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k].per, 0); // Material je Turbine
+const fMsN = () => FMS.filter(m => S.fab.sold >= m).length;
 const demand = (now = Date.now()) => 1 + 0.15 * Math.sin(now / 240000 * 2 * Math.PI) + 0.05 * Math.sin(now / 57000 * 2 * Math.PI); // 80–120 %
-const fPrice = (now = Date.now()) => fBase() * (1 + 0.1 * S.fab.mkt) * demand(now) * (1 + 0.01 * S.prestige) * (fEv('vip', now) ? 1.25 : 1);
+const fPriceMult = () => (1 + 0.1 * S.fab.mkt) * (1 + 0.05 * S.fab.qk) * (1 + 0.01 * S.prestige) * (1 + 0.1 * S.fab.pat) * 1.25 ** fMsN();
+const fPrice = (now = Date.now()) => fBase() * fPriceMult() * demand(now) * (fEv('vip', now) ? 1.25 : 1);
+const fSaleF = () => S.fab.sales === 1 ? 1 : 0.85; // ohne Vertriebsleiter kauft der Zwischenhändler
+const fBaseInc = () => FAB_BASE * (1 + S.fab.solar) * fModel().mw / 3;
 const fSvc = () => S.fab.soldMW * FAB_SVC * (1 + 0.5 * S.fab.svc);
 const fStaff = () => Object.values(S.fab.lines).reduce((a, l) => a + 3 * l, 0) + 4 + Object.keys(FMGR).filter(k => S.fab[k]).length;
 const fWages = () => fStaff() * FAB_WAGE * (1 - 0.1 * S.fab.auto);
+const fModelCost = m => Math.round(m.cost * (1 - 0.08 * S.fab.rnd));
 const fabRabatt = () => Math.min(0.25, Math.floor(S.fab.sold / 50) * 0.01); // Windpark: −1 % Turbinenpreis je 50 verkaufte, max. −25 %
 const fTurbRate = () => Math.min(...Object.keys(FLINES).map(fLineRate));
 const fBottleneck = () => Object.keys(FLINES).reduce((a, k) => fLineRate(k) < fLineRate(a) ? k : a);
 const fRepairCost = () => Math.round(fUpCost(S.fab.ev.line) * 0.05);
-const fMat1 = () => Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k].per, 0); // Material je Turbine
-const fReserve = () => fCap() * fMat1(); // Betriebskapital: Material für ein volles Lager
+const fPatGain = () => Math.max(0, Math.floor(Math.cbrt(S.fab.allEarned / 1e9) + 1e-9) - S.fab.pat); // 1 Mrd. gesamt = 1 Patent, 1 Bio. = 10, 1.000 Bio. = 100 (Kubikwurzel bremst die Spirale)
 const fMgrAt = { pm: 0, werk: 0 }; // nächster erlaubter Manager-Kauf (nur im Speicher)
 const fabLog = []; // was in der Fabrik passiert (Dialoge, Verkäufe) – nur im Speicher
 function fNote(msg) { fabLog.unshift(msg); fabLog.length = Math.min(fabLog.length, 6); }
-function fEarn(g) { S.fab.money += g; S.fab.earned += g; }
-function fSold(n) { S.fab.sold += n; S.fab.soldMW += n * fModel().mw; }
-function fSell(quiet) {
-  const f = S.fab, n = Math.floor(f.stock), p = fPrice();
+function fEarn(g) { S.fab.money += g; S.fab.earned += g; S.fab.allEarned += g; }
+function fSold(n) { const m0 = fMsN(); S.fab.sold += n; S.fab.soldMW += n * fModel().mw; if (fMsN() > m0) fNote(`🏆 Meilenstein: ${nf0.format(FMS[m0])} Turbinen verkauft – Preise ×1,25!`); }
+function fSell(quiet, keep = 0, now = Date.now()) {
+  const f = S.fab, n = Math.floor(f.stock - keep), g = n * fPrice(now) * fSaleF();
   if (n < 1) return;
-  f.stock -= n; fSold(n); fEarn(n * p);
-  if (!quiet) { toast(`🏭 ${nf0.format(n)} × ${fModel().name} verkauft: +${fmtMoney(n * p)}`); ping(784); }
+  f.stock -= n; fSold(n); fEarn(g);
+  if (!quiet) { toast(`🏭 ${nf0.format(n)} × ${fModel().name} verkauft: +${fmtMoney(g)}`); ping(784); }
 }
 function fDeliver(quiet) {
   const f = S.fab, o = f.order;
@@ -507,29 +535,45 @@ function fRepair(quiet) {
   if (!quiet) ping(988);
   return true;
 }
+function fBuyLine(k, n) { const f = S.fab, c = fUpCost(k, n); if (n < 1 || f.money < c) return false; f.money -= c; f.lines[k] += n; return true; }
 function fBuyUp(k) { const f = S.fab, c = Math.round(FUPS[k].cost(f[k])); if (f[k] >= FUPS[k].max || f.money < c) return false; f.money -= c; f[k]++; return true; }
-function fBuyModel() { const f = S.fab, m = FMODELS[f.model + 1]; if (!m || f.money < m.cost || f.stock >= 1) return false; f.money -= m.cost; f.model++; return true; } // Lager muss leer sein: Umstellung der Produktion
+function fBuyModel() { const f = S.fab, m = FMODELS[f.model + 1]; if (!m || f.money < fModelCost(m) || f.stock >= 1) return false; f.money -= fModelCost(m); f.model++; return true; } // Lager muss leer sein: Umstellung der Produktion
+function fAnsporn(now = Date.now()) { const f = S.fab; if (now < f.boostAt) return false; f.boostUntil = now + BOOST_S * 1000; f.boostAt = now + BOOST_CD * 1000; return true; }
+function fNeugruendung() { // Prestige der Fabrik: alles neu, dafür Patente (dauerhaft +10 % Preis je Patent) und Freischaltungen
+  const f = S.fab, gain = fPatGain();
+  if (gain < 1) return 0;
+  const n = freshFab(), pat = f.pat + gain;
+  Object.assign(n, { pat, allEarned: f.allEarned, sold: f.sold, resets: f.resets + 1 });
+  if (pat >= 1) n.money = 1.5e8;
+  if (pat >= 3) for (const k of Object.keys(FMGR)) n[k] = f[k];
+  if (pat >= 10) n.model = 1;
+  if (pat >= 25) for (const k of Object.keys(FLINES)) n.lines[k] = 10;
+  if (pat >= 50) { n.model = 2; n.lager = 5; }
+  S.fab = n; fMgrAt.pm = fMgrAt.werk = 0;
+  return gain;
+}
 function stepFab(dt, now, quiet) { // in Unterschritte teilen, damit das Lager zwischen Montage und Verkauf nicht überläuft (lange Offline-Schritte)
-  const n = Math.min(200, Math.max(1, Math.ceil(fRate('asm') * dt / (fCap() * 0.25)), Math.ceil(dt / 30)));
+  const n = Math.min(200, Math.max(1, Math.ceil(fRate('asm', now) * dt / (fCap() * 0.25)), Math.ceil(dt / 30)));
   for (let i = 1; i <= n; i++) fabTick(dt / n, now - (n - i) * dt / n * 1000, quiet);
 }
 function fabTick(dt, now, quiet) {
   const f = S.fab;
-  const want = Math.max(0, Math.min(fRate('asm') * dt, fCap() - f.stock)); // was die Montage in diesem Schritt verbauen kann
+  if (f.pat >= 5 && now >= f.boostAt) fAnsporn(now);
+  const ra = fRate('asm', now), want = Math.max(0, Math.min(ra * dt, fCap() - f.stock)); // was die Montage in diesem Schritt verbauen kann
   const lo = Math.min(...['blade', 'tower', 'nacelle'].map(j => f.parts[j] / FLINES[j].per)); // knappstes Teil in Turbinen-Sätzen
   for (const k of ['blade', 'tower', 'nacelle']) { // Material wird beim Fertigen bezahlt; voller Puffer -> Linie wartet; max. 1 Satz Vorsprung, sonst kauft eine Linie das Geld weg
-    const n = Math.min(fRate(k) * dt, Math.max(0, Math.min(fBuf(k), (lo + 1) * FLINES[k].per) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / fMat(k));
+    const n = Math.min(fRate(k, now) * dt, Math.max(0, Math.min(fBuf(k), (lo + 1) * FLINES[k].per) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / fMat(k));
     f.money -= n * fMat(k); f.parts[k] += n;
   }
-  const a = Math.max(0, Math.min(fRate('asm') * dt, f.parts.blade / 3, f.parts.tower, f.parts.nacelle, fCap() - f.stock));
+  const a = Math.max(0, Math.min(ra * dt, f.parts.blade / 3, f.parts.tower, f.parts.nacelle, fCap() - f.stock));
   f.parts.blade -= 3 * a; f.parts.tower -= a; f.parts.nacelle -= a; f.stock += a;
-  f.money -= Math.min(Math.max(0, f.money), fWages() * dt * (fRate('asm') > 0 ? a / (fRate('asm') * dt) : 0)); // Kurzarbeit: Löhne nur, soweit die Montage läuft -> kein Minus, keine Sackgasse
-  fEarn((fSvc() + FAB_BASE) * dt);
+  f.money -= Math.min(Math.max(0, f.money), fWages() * dt * (ra > 0 ? a / (ra * dt) : 0)); // Kurzarbeit: Löhne nur, soweit die Montage läuft -> kein Minus, keine Sackgasse
+  fEarn((fSvc() + fBaseInc()) * dt);
   if (f.order && now > f.order.until) { fNote(`❌ Großauftrag verpasst`); f.order = null; }
-  if (now >= f.nextOrderAt) { // alle 8 min ein Großauftrag: 35 % über Listenpreis, 5 min Zeit
+  if (now >= f.nextOrderAt) { // Großaufträge: 35 % (+ Hafen) über Listenpreis, 5 min Zeit
     const need = Math.min(fCap(), Math.max(3, Math.round(fTurbRate() * 240 * rand(0.6, 1))));
-    if (!f.order) { f.order = { need, reward: Math.round(need * fBase() * (1 + 0.1 * f.mkt) * 1.35), until: now + 300000 }; fNote(`📦 Neuer Großauftrag: ${need} Turbinen`); }
-    f.nextOrderAt = now + 480000;
+    if (!f.order) { f.order = { need, reward: Math.round(need * fBase() * fPriceMult() * (1.35 + 0.2 * f.hafen)), until: now + 300000 }; fNote(`📦 Neuer Großauftrag: ${need} Turbinen`); }
+    f.nextOrderAt = now + 480000 * (1 - 0.05 * f.hafen);
   }
   if (f.ev && now >= f.ev.until) { if (f.ev.type === 'stoer') fNote(`🔧 Störung behoben`); f.ev = null; }
   if (!f.ev && now >= f.nextEvAt) {
@@ -540,25 +584,22 @@ function fabTick(dt, now, quiet) {
     f.nextEvAt = now + rand(90, 200) * 1000;
   }
   if (f.werk === 1 && fEv('stoer', now)) fRepair(true);
-  const broke = f.stock >= 1 && f.money < fMat('nacelle');
-  if (f.sales !== 1 && (f.stock >= fCap() - 1e-6 || broke)) { // Lager voll oder kein Geld für Material, ohne Vertrieb: Zwischenhändler kauft mit 15 % Abschlag, damit das Geld nicht im Lager feststeckt
-    const n = broke ? 1 : Math.max(1, Math.floor(f.stock / 2)), g = n * fPrice(now) * 0.85;
-    f.stock -= n; fSold(n); fEarn(g); fNote(`🚚 ${broke ? 'Kasse leer' : 'Lager voll'}: ${n} Turbine(n) an Zwischenhändler (−15 %) für ${fmtMoney(g)}`);
-  }
-  if (f.sales === 1) { fDeliver(quiet); if (demand(now) >= 1.05 || fEv('vip', now) || f.stock >= fCap() * 0.9) fSell(true); }
-  // Manager kaufen höchstens alle 20 s und nur, wenn danach noch so viel da ist wie der Kauf kostet und das Material für ein volles Lager –
-  // sonst ist jeder Verkaufserlös sofort wieder weg und Kapital lässt sich nie aufbauen
-  const canSpend = c => f.money - c >= Math.max(c, fReserve()), ready = k => now >= fMgrAt[k] || fMgrAt[k] - now > 20000; // Uhr zurückgestellt -> nicht ewig sperren
-  if (f.pm === 1 && ready('pm')) { const k = fBottleneck(), c = fUpCost(k);
-    if (canSpend(c)) { f.money -= c; f.lines[k]++; fMgrAt.pm = now + 20000; fNote(`👷 Bolte: ${FLINES[k].short}-Linie auf Stufe ${f.lines[k]}`); } }
+  // Fertige Turbinen gehen sofort an den Markt; für einen offenen Großauftrag wird zurückgelegt
+  if (f.sales === 1) fDeliver(quiet);
+  fSell(true, f.order ? Math.min(f.order.need, fCap()) : 0, now);
+  // Manager kaufen nur mit der Hälfte des freien Kapitals (Rücklage: Material für 5 Turbinen) -> Kapital wächst trotzdem weiter
+  const spare = (f.money - fMat1() * 5) / 2, ready = k => now >= fMgrAt[k] || fMgrAt[k] - now > 20000; // Uhr zurückgestellt -> nicht ewig sperren
+  if (f.pm === 1 && ready('pm')) { const k = fBottleneck(), n = fMaxBuy(k, spare);
+    if (n >= 1 && fBuyLine(k, n)) { fMgrAt.pm = now + 5000; fNote(`👷 Bolte: ${FLINES[k].short}-Linie +${n} → Stufe ${f.lines[k]}`); } }
   if (f.werk === 1 && ready('werk')) { // nächstes Modell, sonst der günstigste Ausbau
     const m = FMODELS[f.model + 1], k = Object.keys(FUPS).filter(k => f[k] < FUPS[k].max).sort((a, b) => FUPS[a].cost(f[a]) - FUPS[b].cost(f[b]))[0];
-    if (m && canSpend(m.cost) && f.stock < 1) { fBuyModel(); fMgrAt.werk = now + 20000; fNote(`🧑‍💼 Yilmaz: Produktion auf ${m.name} umgestellt`); }
-    else if (k && canSpend(FUPS[k].cost(f[k]))) { fBuyUp(k); fMgrAt.werk = now + 20000; fNote(`🧑‍💼 Yilmaz: ${FUPS[k].name} Stufe ${f[k]}`); }
+    if (m && fModelCost(m) <= spare && f.stock < 1 && fBuyModel()) { fMgrAt.werk = now + 8000; fNote(`🧑‍💼 Yilmaz: Produktion auf ${m.name} umgestellt`); }
+    else if (k && FUPS[k].cost(f[k]) <= spare && fBuyUp(k)) { fMgrAt.werk = now + 8000; fNote(`🧑‍💼 Yilmaz: ${FUPS[k].name} Stufe ${f[k]}`); }
   }
 }
-const fabOk = f => fin(f, ['money', 'stock', 'sold', 'soldMW', 'earned', 'nextOrderAt', 'nextEvAt']) && f.stock >= 0 && f.sold >= 0 && lvlOk(f.model, FMODELS)
-  && !!f.lines && Object.keys(FLINES).every(k => Number.isInteger(f.lines[k]) && f.lines[k] >= 1 && f.lines[k] <= 1000)
+const fabOk = f => fin(f, ['money', 'stock', 'sold', 'soldMW', 'earned', 'allEarned', 'boostUntil', 'boostAt', 'nextOrderAt', 'nextEvAt']) && f.stock >= 0 && f.sold >= 0 && lvlOk(f.model, FMODELS)
+  && Number.isInteger(f.pat) && f.pat >= 0 && Number.isInteger(f.resets) && f.resets >= 0
+  && !!f.lines && Object.keys(FLINES).every(k => Number.isInteger(f.lines[k]) && f.lines[k] >= 1 && f.lines[k] <= 1e5)
   && fin(f.parts, ['blade', 'tower', 'nacelle']) && Object.keys(FUPS).every(k => lvlMax(f[k], FUPS[k].max)) && Object.keys(FMGR).every(k => [0, 1, 2].includes(f[k]))
   && (f.order === null || fin(f.order, ['need', 'reward', 'until']))
   && (f.ev === null || (Object.hasOwn(FEVENTS, f.ev.type) && Number.isFinite(f.ev.until) && (f.ev.line === null || Object.hasOwn(FLINES, f.ev.line))));
@@ -732,7 +773,7 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false });
-const fresh = (now = Date.now()) => ({ v: 21, fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 22, fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 let fabMigrated = false;
@@ -774,6 +815,7 @@ function migrate(s) {
     const sold = Math.min(Math.floor(s.fab?.sold) || 0, 1250);
     s = { ...s, v: 21, fab: { ...freshFab(), sold, soldMW: sold * 3 } }; fabMigrated = true;
   }
+  if (s?.v === 21) s = { ...s, v: 22, fab: { ...freshFab(), ...s.fab, allEarned: Number(s.fab?.earned) || 0 } }; // Idle-Fabrik: neue Ausbauten, Patente, Ansporn
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -791,7 +833,7 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 21 && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 22 && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
   && (s.ppa === null || (fin(s.ppa, ['f', 'until']) && s.ppa.f > 0 && s.ppa.f < 2 && typeof s.ppa.name === 'string' && PPA_KINDS.some(k => k[0] === s.ppa.name))) && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
@@ -811,6 +853,7 @@ function parseSave(text) {
 }
 let saveRescued = false;
 function load() {
+  fabMigrated = false; // die Selbsttests oben migrieren auch – nur der echte Spielstand zählt
   let raw = null;
   try { raw = localStorage.getItem(SAVE_KEY); const s = parseSave(raw); if (s) return s; } catch (e) { /* kaputt oder gesperrt */ }
   // shortcut: Sicherung lässt sich nur per Code-Update zurückholen, Knopf erst wenn das je wieder nötig wird
@@ -846,6 +889,7 @@ console.assert(seasonOf('cux', 0) === SEASONS[0] && seasonOf('bass', 0) === SEAS
     console.assert(valid(m) && m.research.mcur.id === 'island' && m.research.cur === null && m.skin === 'classic' && !valid({ ...fresh(), skin: '<x>' })
       && !valid({ ...fresh(), research: { done: {}, cur: { id: 'island', until: 1 }, mcur: null } }), 'Migration v14'); }
   { const m = migrate({ ...fresh(), v: 20, fab: { sold: 5000 } }); console.assert(valid(m) && m.fab.sold === 1250 && m.fab.money === 1.5e7, 'Migration v21'); }
+  { const o = { ...freshFab(), lines: { blade: 7, tower: 2, nacelle: 3, asm: 4 }, earned: 5e9 }; delete o.solar; delete o.pat; delete o.allEarned; const m = migrate({ ...fresh(), v: 21, fab: o }); console.assert(valid(m) && m.fab.lines.blade === 7 && m.fab.allEarned === 5e9 && m.fab.solar === 0, 'Migration v22'); }
   console.assert(valid(migrate({ ...fresh(), v: 14, run: undefined })) && !valid({ ...fresh(), run: { evil: true } }), 'Migration v15');
   console.assert(parseSave(JSON.stringify({ ...fresh(), stocks: { ...newStocks(), vers: { ...newStocks().vers, n: 0, cost: -1.4551915228366852e-11 } } }))?.stocks.vers.cost === 0, 'Rundungsrest Aktien');
   console.assert(!valid({ ...fresh(), view: 'bass' }) && !valid({ ...fresh(), offers: [{ city: '<img>', need: 1, dur: 1, reward: 1 }] }), 'Validierung');
@@ -1520,13 +1564,18 @@ $('modeBtn').addEventListener('click', act(() => {
   $('modeBtn').textContent = fabView ? '🌬' : '🏭'; scrollTo(0, 0);
   if (!fabView) resize(); else fresize(); // Leinwand war versteckt
 }));
-$('fSell').addEventListener('click', act(() => fSell(false)));
+let fBulkSel = 1; // Kaufmenge für Linien: 1, 10 oder 'max' (nur Anzeige-Einstellung)
+const fBulkN = k => fBulkSel === 'max' ? Math.max(1, fMaxBuy(k, S.fab.money)) : fBulkSel;
 $('fabMode').addEventListener('click', act(e => {
   const b = e.target.closest('[data-f]'), f = S.fab;
   if (!b) return;
   const [what, k] = b.dataset.f.split(':');
   if (what === 'deliver') fDeliver(false);
-  else if (what === 'line' && f.money >= fUpCost(k)) { f.money -= fUpCost(k); f.lines[k]++; ping(988); }
+  else if (what === 'line') { const m0 = fMileN(k); if (fBuyLine(k, fBulkN(k))) { ping(fMileN(k) > m0 ? 1318 : 988); if (fMileN(k) > m0) toast(`⏩ Meilenstein! ${FLINES[k].name} läuft jetzt doppelt so schnell`); } }
+  else if (what === 'bulk') fBulkSel = k === 'max' ? 'max' : +k;
+  else if (what === 'boost' && fAnsporn()) { fSay('mgr:chef', 'ALLE MANN: SCHNELLER!!! 📣', 3500, 'yell'); fNote('📣 Chef Brandt brüllt durch die Halle – doppeltes Tempo!'); ping(392); }
+  else if (what === 'neu') { const g = fPatGain(); if (g >= 1 && confirmTap(b, `⚠️ Fabrik, Kapital, Linien und Ausbauten werden zurückgesetzt – du erhältst ${g} 📜 Patent(e) = dauerhaft +${g * 10} % Verkaufspreis. Zum Bestätigen nochmal tippen.`)) {
+    fNeugruendung(); toast(`🏗 Neues Werk gegründet! Jetzt ${S.fab.pat} Patente: +${S.fab.pat * 10} % Verkaufspreis`); confetti(); ping(1318); } }
   else if (what === 'up' && fBuyUp(k)) ping(988);
   else if (what === 'model' && fBuyModel()) { ping(1318); confetti(); toast(`🚀 Produktion läuft jetzt auf ${fModel().name} (${fModel().mw} MW)`); }
   else if (what === 'repair') fRepair(false);
@@ -1591,8 +1640,9 @@ const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nfMax1 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const nfC = new Intl.NumberFormat('de-DE', { notation: 'compact', maximumFractionDigits: 2 });
-const fmtMoney = x => (Math.abs(x) < 1e6 ? nf0.format(Math.floor(x)) : nfC.format(x)) + ' €';
-const fmtNum = x => Math.abs(x) < 1e5 ? nfMax1.format(x) : Math.abs(x) < 1e6 ? nf0.format(x) : nfC.format(x);
+const fmtBig = x => Math.abs(x) >= 1e18 ? nfMax1.format(x / 1e18) + ' Trill.' : Math.abs(x) >= 1e15 ? nfMax1.format(x / 1e15) + ' Brd.' : nfC.format(x); // Intl kennt nur bis Bio.
+const fmtMoney = x => (Math.abs(x) < 1e6 ? nf0.format(Math.floor(x)) : fmtBig(x)) + ' €';
+const fmtNum = x => Math.abs(x) < 1e5 ? nfMax1.format(x) : Math.abs(x) < 1e6 ? nf0.format(x) : fmtBig(x);
 const fmtDuration = s => s < 3600 ? `${Math.round(s / 60)} min` : `${nf1.format(s / 3600)} h`;
 const esc = x => x.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const fmtClock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -1810,32 +1860,45 @@ function renderFab() {
   const f = S.fab, now = Date.now(), d = demand(now), bn = fBottleneck(), price = fPrice(now), m = fModel(), nx = FMODELS[f.model + 1];
   $('title').textContent = '🏭 Turbinenfabrik';
   $('fMoney').textContent = fmtMoney(f.money);
-  const net = fSvc() + FAB_BASE + fTurbRate() * (price - fMat1()) - fWages();
+  const net = fSvc() + fBaseInc() + fTurbRate() * (price * fSaleF() - fMat1()) - fWages();
   $('fIncome').textContent = `${net < 0 ? '−' : ''}${fmtMoney(Math.abs(net))}/s`;
   $('fStock').textContent = `${nf0.format(Math.floor(f.stock))}/${fCap()}`;
-  $('fStockLbl').textContent = `Lager · Wert ${fmtMoney(Math.floor(f.stock) * price)}`;
+  $('fStockLbl').textContent = f.order ? 'Lager · für Auftrag' : 'Lager';
   const ev = f.ev && now < f.ev.until ? f.ev : null;
   $('fEvent').hidden = !ev;
   if (ev) setHtml($('fEvent'), ev.type === 'stoer' ? `<b class="bad">🔥 Störung an der ${FLINES[ev.line].short}-Linie!</b> Die Linie steht still (behebt sich nach ${fmtClock((ev.until - now) / 1000)} min von selbst).
     <button data-f="repair" style="width:100%;margin-top:8px"${f.money < fRepairCost() ? ' disabled' : ''}>🔧 Techniker rufen (${fmtMoney(fRepairCost())})</button>`
     : `<b>${FEVENTS[ev.type].label}</b> · noch ${fmtClock((ev.until - now) / 1000)} min`);
-  setHtml($('fMarket'), `📈 <b>Markt:</b> Nachfrage <b class="${d >= 1 ? 'good' : 'bad'}">${pct(d)}</b> ${demand(now + 15000) > d ? '↑' : '↓'} · Preis je ${m.name} <b>${fmtMoney(price)}</b><br>
-    🧾 Material je Turbine ${fmtMoney(fMat1())} · 👷 ${fStaff()} Leute kosten ${fmtMoney(fWages())}/s (steht die Montage, gibt's Kurzarbeit)<br>
-    💡 Material wird beim Fertigen bezahlt: Das Geld steckt in den Turbinen im Lager, bis sie verkauft sind. Ist das Lager voll oder die Kasse leer, kauft ein Zwischenhändler mit 15 % Abschlag – selbst verkaufen oder der Vertriebsleiter bringt den vollen Preis.<br>
-    🛠 <b>Wartungsverträge:</b> ${nf0.format(f.soldMW)} MW verkauft zahlen <b>${fmtMoney(fSvc())}/s</b> · Ersatzteilverkauf ${fmtMoney(FAB_BASE)}/s`);
-  $('fSell').textContent = `💰 Alle verkaufen (${nf0.format(Math.floor(f.stock))} × ${fmtMoney(price)})`; $('fSell').disabled = f.stock < 1;
-  setHtml($('fOrder'), f.order ? `<b>${f.order.need} Turbinen</b> für <b>${fmtMoney(f.order.reward)}</b> (35 % über Listenpreis) · noch ${fmtClock(Math.max(0, (f.order.until - now) / 1000))} min
-    <button data-f="deliver" style="width:100%;margin-top:8px"${f.stock < f.order.need ? ' disabled' : ''}>Liefern (${nf0.format(Math.floor(f.stock))}/${f.order.need} im Lager)</button>`
+  const bt = $('fBoost');
+  bt.textContent = fBoost(now) ? `⚡ Ansporn läuft: doppeltes Tempo noch ${Math.ceil((f.boostUntil - now) / 1000)} s` : now >= f.boostAt ? '📣 Ansporn: Chef brüllt alle an – 30 s doppeltes Tempo'
+    : `📣 Ansporn wieder bereit in ${fmtClock((f.boostAt - now) / 1000)} min${f.pat >= 5 ? ' (automatisch)' : ''}`;
+  bt.disabled = now < f.boostAt;
+  setHtml($('fMarket'), `📈 <b>Markt:</b> Nachfrage <b class="${d >= 1 ? 'good' : 'bad'}">${pct(d)}</b> ${demand(now + 15000) > d ? '↑' : '↓'} · Preis je ${m.name} <b>${fmtMoney(price)}</b>${f.sales === 1 ? '' : ` · Zwischenhändler zahlt ${fmtMoney(price * 0.85)}`}<br>
+    🧾 Material je Turbine ${fmtMoney(fMat1())} · 👷 ${nf0.format(fStaff())} Leute kosten ${fmtMoney(fWages())}/s<br>
+    🛠 <b>Wartungsverträge:</b> ${nf0.format(f.soldMW)} MW zahlen <b>${fmtMoney(fSvc())}/s</b> · Grundeinnahmen ${fmtMoney(fBaseInc())}/s${f.pat ? `<br>📜 ${f.pat} Patente: +${f.pat * 10} % Preis` : ''}`);
+  setHtml($('fOrder'), f.order ? `<b>${f.order.need} Turbinen</b> für <b>${fmtMoney(f.order.reward)}</b> (${pct(0.35 + 0.2 * f.hafen)} über Listenpreis) · noch ${fmtClock(Math.max(0, (f.order.until - now) / 1000))} min
+    <button data-f="deliver" style="width:100%;margin-top:8px"${f.stock < f.order.need ? ' disabled' : ''}>Liefern (${nf0.format(Math.floor(f.stock))}/${f.order.need} zurückgelegt)</button>`
     : `Gerade kein Auftrag. Nächster in ${fmtClock(Math.max(0, (f.nextOrderAt - now) / 1000))} min.`);
-  setHtml($('fLines'), Object.entries(FLINES).map(([k, l]) => `<div class="res"><span><b>${l.name}</b> · Stufe ${f.lines[k]}${k === bn ? ' <b class="bad">⚠ Engpass</b>' : ''}${ev?.type === 'stoer' && ev.line === k ? ' <b class="bad">🔥 steht</b>' : ''}<br>
-    ${nf0.format(fRate(k) * 3600)}/h · ${3 * f.lines[k]} ${l.crew}${k === 'asm' ? '' : ` · Puffer ${nf0.format(Math.floor(f.parts[k]))}/${fBuf(k)} · ${fmtMoney(fMat(k))}/Stück`}</span>
-    <button data-f="line:${k}"${f.money < fUpCost(k) ? ' disabled' : ''}>${fmtMoney(fUpCost(k))}</button></div>`).join(''));
-  setHtml($('fModel'), `Aktuell: <b>${m.name}</b> (${m.mw} MW, Listenpreis ${fmtMoney(fBase())})${nx ? `<br>Nächstes: <b>${nx.name}</b> (${nx.mw} MW) – Verkaufspreis und Material ×${nfMax1.format(nx.mw / m.mw)}, Wartungsverträge zählen je MW
-    <button data-f="model" style="width:100%;margin-top:8px"${f.money < nx.cost || f.stock >= 1 ? ' disabled' : ''}>${f.stock >= 1 ? 'Erst das Lager leeren' : `Entwickeln (${fmtMoney(nx.cost)})`}</button>` : '<br>🏆 Größtes Modell in Serie!'}`);
+  setHtml($('fBulk'), [1, 10, 'max'].map(n => `<button data-f="bulk:${n}" style="${fBulkSel === n ? 'background:var(--accent);color:#1b1b1b' : 'background:var(--panel);color:var(--text)'}">${n === 'max' ? 'Max' : '×' + n}</button>`).join(''));
+  setHtml($('fLines'), Object.entries(FLINES).map(([k, l]) => { const n = fBulkN(k), nm = fNextMile(k), c = fUpCost(k, n);
+    return `<div class="res"><span><b>${l.name}</b> · Stufe ${f.lines[k]}${k === bn ? ' <b class="bad">⚠ Engpass</b>' : ''}${ev?.type === 'stoer' && ev.line === k ? ' <b class="bad">🔥 steht</b>' : ''}<br>
+    ${fmtNum(fRate(k) * 3600)}/h${fMileN(k) ? ` (×${nf0.format(2 ** fMileN(k))})` : ''} · ${nf0.format(3 * f.lines[k])} ${l.crew}${k === 'asm' ? '' : ` · ${fmtMoney(fMat(k))}/Stück`}
+    ${nm ? `<br>⏩ Meilenstein Stufe ${nm}: ×2 Tempo <progress max="${nm}" value="${f.lines[k]}" style="width:70px;vertical-align:middle"></progress>` : ''}</span>
+    <button data-f="line:${k}"${f.money < c ? ' disabled' : ''}>+${n}<br>${fmtMoney(c)}</button></div>`; }).join(''));
+  setHtml($('fModel'), `Aktuell: <b>${m.name}</b> (${m.mw} MW, Listenpreis ${fmtMoney(fBase())})${nx ? `<br>Nächstes: <b>${nx.name}</b> (${nx.mw} MW) – Verkaufspreis, Material und Grundeinnahmen ×${nfMax1.format(nx.mw / m.mw)}
+    <button data-f="model" style="width:100%;margin-top:8px"${f.money < fModelCost(nx) || f.stock >= 1 ? ' disabled' : ''}>${f.stock >= 1 ? 'Erst den Auftrag liefern (Lager leer)' : `Entwickeln (${fmtMoney(fModelCost(nx))})`}</button>` : '<br>🏆 Größtes Modell in Serie!'}`);
   setHtml($('fUps'), Object.entries(FUPS).map(([k, u]) => `<div class="res"><span><b>${u.name}</b> · Stufe ${f[k]}/${u.max}<br>${f[k] < u.max ? u.desc(f[k]) : 'Maximal ausgebaut'}</span>
     <button data-f="up:${k}"${f[k] >= u.max || f.money < u.cost(f[k]) ? ' disabled' : ''}>${f[k] < u.max ? fmtMoney(u.cost(f[k])) : '✓'}</button></div>`).join(''));
   setHtml($('fMgr'), Object.entries(FMGR).map(([k, g]) => `<div class="res"><span><b>${g.name}</b> ${g.who}${f[k] ? `: ${f[k] === 1 ? 'AN' : 'PAUSIERT'}` : ''}<br>${g.desc}</span>
     <button data-f="mgr:${k}"${!f[k] && f.money < g.cost ? ' disabled' : ''}>${f[k] ? (f[k] === 1 ? 'Pause' : 'Weiter') : fmtMoney(g.cost)}</button></div>`).join(''));
+  setHtml($('fMs'), `Jeder Meilenstein: dauerhaft ×1,25 Verkaufspreis (bleibt auch bei Neugründung). Jetzt <b>×${nfMax1.format(1.25 ** fMsN())}</b><div class="ach">${FMS.map(x => f.sold >= x
+    ? `<span class="done">🏆</span><span class="done">${fmtNum(x)} Turbinen verkauft</span>` : `<span>○</span><span>${fmtNum(x)} Turbinen verkauft (${pct(Math.min(1, f.sold / x))})</span>`).join('')}</div>`);
+  const g = fPatGain(), need = ((f.pat + 1) ** 3) * 1e9;
+  setHtml($('fPres'), `Verkaufe dein Werk an Investoren und gründe ein neues: Kapital, Linien, Ausbauten und Modell starten neu, dafür gibt es <b>📜 Patente</b> – je Patent dauerhaft <b>+10 % Verkaufspreis</b>.<br>
+    Patente: <b>${f.pat}</b> · insgesamt verdient ${fmtMoney(f.allEarned)}${f.resets ? ` · ${f.resets}. Werk` : ''}<br>
+    ${g >= 1 ? `Jetzt möglich: <b>+${g} Patent(e)</b>` : `Nächstes Patent bei ${fmtMoney(need)} insgesamt verdient (${pct(Math.min(1, f.allEarned / need))})`}
+    <div class="ach">${FPAT.map(u => f.pat >= u.n ? `<span class="done">✅</span><span class="done">${u.n} 📜: ${u.d}</span>` : `<span>🔒</span><span>${u.n} 📜: ${u.d}</span>`).join('')}</div>
+    <button id="fNeu" data-f="neu" style="width:100%;margin-top:8px"${g < 1 ? ' disabled' : ''}>🏗 Neues Werk gründen (+${g} 📜)</button>`);
   setHtml($('fLog'), fabLog.length ? fabLog.map(x => esc(x)).join('<br>') : 'Noch ist es ruhig in der Halle …');
   setHtml($('fLink'), `🏭 → 🌬 <b>Werksrabatt:</b> je 50 verkaufte Turbinen werden deine Windpark-Turbinen 1 % billiger – jetzt <b>−${pct(fabRabatt())}</b> (max. −25 %)<br>
     🌬 → 🏭 <b>Markenbonus:</b> jeder Windpark-Bonuspunkt hebt den Verkaufspreis um 1 % – jetzt <b>+${pct(0.01 * S.prestige)}</b>`);
@@ -2182,7 +2245,7 @@ function fBelt(c, k, y, run, dt, now) {
   c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(x0 + 2, y - bw / 2 + 3, x1 - x0, bw);
   c.fillStyle = '#3b4148'; c.fillRect(x0, y - bw / 2, x1 - x0, bw);
   c.fillStyle = '#1e2226'; c.fillRect(x0, y - bw / 2 + 2, x1 - x0, bw - 4);
-  if (run) fab.beltPh[k] = (fab.beltPh[k] + dt * (14 + 6 * Math.log2(S.fab.lines[k]))) % 24;
+  if (run) fab.beltPh[k] = (fab.beltPh[k] + dt * (14 + 6 * Math.log2(S.fab.lines[k])) * (fBoost(now) ? 2.5 : 1)) % 24;
   c.strokeStyle = '#4a5057'; c.lineWidth = 1;
   for (let x = x0 + fab.beltPh[k] % 6; x < x1; x += 6) { c.beginPath(); c.moveTo(x, y - bw / 2 + 2); c.lineTo(x, y + bw / 2 - 2); c.stroke(); }
   for (let x = x0 + 8 + fab.beltPh[k]; x < x1 - 34; x += 24) fItem(c, k, x, y, 0.8 + 0.1 * (k === 'tower'));
@@ -2208,7 +2271,7 @@ function fBelt(c, k, y, run, dt, now) {
   for (let i = 0; i < n; i++) fItem(c, k, 236 - (i % 2) * 9, y - 4 + Math.floor(i / 2) * 3, 0.65);
   // Beschilderung
   c.font = '700 8px system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillStyle = 'rgba(255,255,255,.8)';
-  c.fillText(`${FLINES[k].name} · St. ${S.fab.lines[k]} · ${nf0.format(fRate(k) * 3600)}/h`, 64, y - 28);
+  c.fillText(`${FLINES[k].name} · St. ${S.fab.lines[k]} · ${fmtNum(fRate(k) * 3600)}/h`, 64, y - 28);
   if (k === fBottleneck()) { c.fillStyle = now % 900 < 450 ? '#ff4b4b' : '#7a2323'; c.textAlign = 'right'; c.fillText('⚠ ENGPASS', 250, y - 28); }
 }
 function fItem(c, k, x, y, s) {
@@ -2375,7 +2438,7 @@ function drawFab(dt, t) {
   c.fillStyle = '#5d646b'; c.fillRect(0, WALL_Y, VW, 44); // Hof
   c.fillStyle = '#2a2f35'; c.fillRect(0, 452, VW, 46);
   c.strokeStyle = '#e8e8e8'; c.lineWidth = 1.2; c.setLineDash([10, 8]); c.beginPath(); c.moveTo(0, 475); c.lineTo(VW, 475); c.stroke(); c.setLineDash([]);
-  for (const [tx, ty] of [[110, 508], [150, 512], [260, 509], [300, 513], [340, 507]]) { c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.arc(tx + 3, ty + 3, 8, 0, 7); c.fill(); c.fillStyle = '#2f6b33'; c.beginPath(); c.arc(tx, ty, 8, 0, 7); c.fill(); c.fillStyle = '#3e8a43'; c.beginPath(); c.arc(tx - 2, ty - 2, 5, 0, 7); c.fill(); }
+  for (const [tx, ty] of [[110, 508], [150, 512], [200, 509], [260, 509], [290, 513]]) { c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.arc(tx + 3, ty + 3, 8, 0, 7); c.fill(); c.fillStyle = '#2f6b33'; c.beginPath(); c.arc(tx, ty, 8, 0, 7); c.fill(); c.fillStyle = '#3e8a43'; c.beginPath(); c.arc(tx - 2, ty - 2, 5, 0, 7); c.fill(); }
   c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '700 7px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🚬 Raucherecke', 200, 446);
   c.fillStyle = '#777'; c.beginPath(); c.arc(198, 430, 2.4, 0, 7); c.fill(); // Aschenbecher
   // Gebäude: Büros, Flur, Halle
@@ -2405,7 +2468,7 @@ function drawFab(dt, t) {
     const n = Math.min(4, 1 + Math.floor((f.lines[key] - 1) / 3)), broken = fEv('stoer') && f.ev.line === key;
     for (let i = 0; i < n; i++) { const wx = 90 + i * 45, id = `w:${key}:${i}`;
       if (fab.scene?.line === key && i === 0) continue; // ist gerade beim Chef
-      fPerson(c, wx, y + 18, { id, shirt: SHIRTS[(i + key.length) % SHIRTS.length], helm: '#ffd23a', vest: i % 2 === 0, dir: broken ? (now / 800 + i) % 6.28 : -Math.PI / 2, work: run ? now / 140 + i : 0 }); }
+      fPerson(c, wx, y + 18, { id, shirt: SHIRTS[(i + key.length) % SHIRTS.length], helm: '#ffd23a', vest: i % 2 === 0, dir: broken ? (now / 800 + i) % 6.28 : -Math.PI / 2, work: run ? now / (fBoost(now) ? 55 : 140) + i : 0 }); }
     if (broken) { // Rundumleuchte und Qualm
       const a = now / 150; c.fillStyle = 'rgba(255,40,40,.32)'; c.beginPath(); c.moveTo(168, y - 19); c.arc(168, y - 19, 60, a, a + 0.9); c.fill(); c.beginPath(); c.moveTo(168, y - 19); c.arc(168, y - 19, 60, a + Math.PI, a + Math.PI + 0.9); c.fill();
       c.fillStyle = `rgba(255,40,40,${0.12 + 0.08 * Math.sin(now / 120)})`; c.fillRect(62, y - 30, 188, 52);
@@ -2433,7 +2496,7 @@ function drawFab(dt, t) {
   c.fillStyle = '#56616b'; c.fillRect(hx - 2, hy, 3, hh); c.fillRect(hx + hw - 1, hy, 3, hh);
   if (asm && Math.random() < dt * 30) fab.sparks.push({ x: hx + hw * 0.55 + rand(-10, 10), y: hy + hh * 0.5 + rand(-7, 7), vx: rand(-30, 30), vy: rand(-30, 30), l: 0.4 });
   c.font = '700 8px system-ui'; c.fillStyle = 'rgba(255,255,255,.8)'; c.textAlign = 'center'; c.textBaseline = 'bottom';
-  c.fillText(`🔩 ${fModel().name} · ${nf0.format(fRate('asm') * 3600)}/h`, hx + hw / 2, hy - 1);
+  c.fillText(`🔩 ${fModel().name} · ${fmtNum(fRate('asm') * 3600)}/h`, hx + hw / 2, hy - 1);
   // Lager rechts
   const yx = 342, yw = 52, cols = 2, rows = 7, cells = cols * rows, full = Math.round(Math.min(1, f.stock / fCap()) * cells);
   c.fillStyle = '#26313b'; c.fillRect(yx, hy, yw, hh);
@@ -2444,6 +2507,10 @@ function drawFab(dt, t) {
   // Hallenwand unten mit Toren
   c.fillStyle = '#11161b'; c.fillRect(2, WALL_Y - 2, VW - 4, 4);
   c.fillStyle = '#5d646b'; c.fillRect(14, WALL_Y - 2, 32, 4); c.fillRect(352, WALL_Y - 2, 38, 4); c.fillRect(205, WALL_Y - 2, 14, 4);
+  if (fBoost(now)) { c.fillStyle = `rgba(255,210,58,${0.75 + 0.25 * Math.sin(now / 90)})`; c.font = '800 9px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(`⚡ ANSPORN ×2 · ${Math.ceil((S.fab.boostUntil - now) / 1000)} s`, 160, 142); }
+  for (let i = 0; i < Math.min(10, S.fab.solar); i++) { const px = 8 + (i % 5) * 18 + (i >= 5 ? 300 : 0), py = 503; // Solardach-Module auf dem Grünstreifen
+    c.fillStyle = '#1d3a63'; c.fillRect(px, py, 15, 11); c.strokeStyle = '#8fb3e0'; c.lineWidth = 0.5; c.strokeRect(px, py, 15, 11); c.beginPath(); c.moveTo(px + 7.5, py); c.lineTo(px + 7.5, py + 11); c.moveTo(px, py + 5.5); c.lineTo(px + 15, py + 5.5); c.stroke(); }
   // Leute, Stapler, Putzkraft, Raucher, Besucher
   fStepAgents(c, now, dt);
   // Dialog-Szene
@@ -2458,7 +2525,8 @@ function drawFab(dt, t) {
   for (const p of fab.puffs) { p.y -= dt * 6; p.x += dt * 2; p.r += dt * 2.2; c.fillStyle = p.dark ? `rgba(30,30,30,${p.l * 0.22})` : `rgba(235,235,235,${Math.min(0.6, p.l * (p.white ? 0.25 : 0.28))})`; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 7); c.fill(); }
   // Lkw auf der Straße
   if (now >= fab.nextMat && LANES.some(([key]) => fRunning(key))) { fab.trucks.push({ x: -30, dir: 1, load: 'mat', stop: 30, y: 464 }); fab.nextMat = now + 9000; }
-  if (fab.lastStock !== null && f.stock < fab.lastStock - 0.5) fab.trucks.push({ x: 371, dir: 1, load: 'turb', y: 486 });
+  if (fab.lastStock !== null && f.stock < fab.lastStock - 0.5 || f.sold > (fab.lastSold ?? f.sold)) { if (now > (fab.saleTruckAt || 0)) { fab.trucks.push({ x: 371, dir: 1, load: 'turb', y: 486 }); fab.saleTruckAt = now + 2500; } }
+  fab.lastSold = f.sold;
   fab.lastStock = f.stock;
   fab.trucks = fab.trucks.filter(tr => tr.x < VW + 40 && tr.x > -40).slice(-10);
   for (const tr of fab.trucks) {
