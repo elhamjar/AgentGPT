@@ -285,6 +285,8 @@
     <div class="info" id="fMarket"></div>
     <h2>📦 Großauftrag</h2>
     <div class="info" id="fOrder"></div>
+    <h2>🌍 Exportmärkte</h2>
+    <div class="info" id="fExp"></div>
     <h2>Produktion</h2>
     <div id="fBulk" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px"></div>
     <div id="fLines" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -469,7 +471,15 @@ const FEVENTS = {
   stoer: { label: '🔥 Maschinenstörung', dur: 90 },
   vip:   { label: '🤵 Großkunde besichtigt das Werk: +25 % Verkaufspreis', dur: 120 },
   stahl: { label: '📈 Stahlpreis-Schock: Material +40 %', dur: 120 },
+  streik:  { label: '✊ Betriebsrat fordert einen Bonus – sonst wird gestreikt!', dur: 60 },
+  streikt: { label: '🪧 STREIK! Alle Linien stehen still', dur: 60 },
 };
+const FMARKETS = [ // Exportmärkte: verkauft wird automatisch dorthin, wo gerade am meisten gezahlt wird
+  { flag: '🇩🇪', name: 'Deutschland', cost: 0, f: 1 }, { flag: '🇩🇰', name: 'Dänemark', cost: 5e7, f: 1.05 }, { flag: '🇺🇸', name: 'USA', cost: 1e9, f: 1.1 },
+  { flag: '🇧🇷', name: 'Brasilien', cost: 2e10, f: 1.15 }, { flag: '🇨🇳', name: 'China', cost: 5e11, f: 1.2 }, { flag: '🇦🇺', name: 'Australien', cost: 1e13, f: 1.3 },
+];
+const mDemand = (i, now) => 1 + 0.15 * Math.sin(now / 240000 * 2 * Math.PI + i * 1.7) + 0.05 * Math.sin(now / 57000 * 2 * Math.PI + i * 2.9); // je Land eigene Welle
+let fFrenzyUntil = 0; // Goldkiste „Akkord“: ×5 Tempo (nur im Speicher)
 const FMS = [100, 1000, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9]; // Meilensteine verkaufte Turbinen (bleiben für immer): je ×1,25 Verkaufspreis
 const FPAT = [ // Freischaltungen durch Patente (Neugründung)
   { n: 1, d: 'Neues Werk startet mit 150 Mio. € statt 15 Mio. €' }, { n: 3, d: 'Manager bleiben bei der Neugründung' },
@@ -479,15 +489,15 @@ const FPAT = [ // Freischaltungen durch Patente (Neugründung)
 const FAB_SVC = 500, FAB_BASE = 20000, FAB_WAGE = 500, BOOST_S = 30, BOOST_CD = 150; // Wartungsvertrag €/s je MW, Grundeinnahmen €/s (verhindert Sackgasse), Lohn €/s je Mitarbeiter, Ansporn
 const freshFab = (now = Date.now()) => ({ money: 1.5e7, lines: { blade: 1, tower: 1, nacelle: 1, asm: 1 }, parts: { blade: 0, tower: 0, nacelle: 0 },
   stock: 0, model: 0, ...Object.fromEntries(Object.keys(FUPS).map(k => [k, 0])), sales: 0, pm: 0, werk: 0, sold: 0, soldMW: 0, earned: 0,
-  allEarned: 0, pat: 0, resets: 0, boostUntil: 0, boostAt: 0, order: null, nextOrderAt: now + 120000, ev: null, nextEvAt: now + 90000 });
+  allEarned: 0, pat: 0, resets: 0, boostUntil: 0, boostAt: 0, exp: 0, moralUntil: 0, order: null, nextOrderAt: now + 120000, ev: null, nextEvAt: now + 90000 });
 const fModel = () => FMODELS[S.fab.model];
 const fEv = (type, now = Date.now()) => S.fab.ev?.type === type && now < S.fab.ev.until;
 const fBoost = (now = Date.now()) => now < S.fab.boostUntil;
-const fSpeed = (now = Date.now()) => (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto) * 1.5 ** S.fab.schicht * (fBoost(now) ? 2 : 1);
+const fSpeed = (now = Date.now()) => (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto) * 1.5 ** S.fab.schicht * (fBoost(now) ? 2 : 1) * (now < S.fab.moralUntil ? 1.25 : 1) * (now < fFrenzyUntil ? 5 : 1);
 const fMileN = k => FMILE.filter(m => S.fab.lines[k] >= m).length;
 const fNextMile = k => FMILE.find(m => S.fab.lines[k] < m);
 const fLineRate = k => FLINES[k].rate * S.fab.lines[k] * 2 ** fMileN(k) * fSpeed() / FLINES[k].per; // in Turbinen-Sätzen je Sekunde
-const fRate = (k, now = Date.now()) => fEv('stoer', now) && S.fab.ev.line === k ? 0 : FLINES[k].rate * S.fab.lines[k] * 2 ** fMileN(k) * fSpeed(now);
+const fRate = (k, now = Date.now()) => fEv('streikt', now) || fEv('stoer', now) && S.fab.ev.line === k ? 0 : FLINES[k].rate * S.fab.lines[k] * 2 ** fMileN(k) * fSpeed(now);
 const fCap = () => 10 * (S.fab.lager + 1);
 const fBuf = k => FLINES[k].per * 3 * (S.fab.lager + 1); // kleine Teile-Puffer: sonst hortet die erste Linie das ganze Geld
 const fUpCost = (k, n = 1) => Math.round(FLINES[k].cost * FGROW ** (S.fab.lines[k] - 1) * (FGROW ** n - 1) / (FGROW - 1)); // n Stufen auf einmal
@@ -498,7 +508,9 @@ const fMat1 = () => Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k]
 const fMsN = () => FMS.filter(m => S.fab.sold >= m).length;
 const demand = (now = Date.now()) => 1 + 0.15 * Math.sin(now / 240000 * 2 * Math.PI) + 0.05 * Math.sin(now / 57000 * 2 * Math.PI); // 80–120 %
 const fPriceMult = () => (1 + 0.1 * S.fab.mkt) * (1 + 0.05 * S.fab.qk) * (1 + 0.01 * S.prestige) * (1 + 0.1 * S.fab.pat) * 1.25 ** fMsN();
-const fPrice = (now = Date.now()) => fBase() * fPriceMult() * demand(now) * (fEv('vip', now) ? 1.25 : 1);
+const fBestMkt = (now = Date.now()) => FMARKETS.slice(0, S.fab.exp + 1).reduce((b, m, i) => mDemand(i, now) * m.f > mDemand(b, now) * FMARKETS[b].f ? i : b, 0);
+const fMktVal = (now = Date.now()) => { const i = fBestMkt(now); return mDemand(i, now) * FMARKETS[i].f; };
+const fPrice = (now = Date.now()) => fBase() * fPriceMult() * fMktVal(now) * (fEv('vip', now) ? 1.25 : 1);
 const fSaleF = () => S.fab.sales === 1 ? 1 : 0.85; // ohne Vertriebsleiter kauft der Zwischenhändler
 const fBaseInc = () => FAB_BASE * (1 + S.fab.solar) * fModel().mw / 3;
 const fSvc = () => S.fab.soldMW * FAB_SVC * (1 + 0.5 * S.fab.svc);
@@ -538,6 +550,10 @@ function fRepair(quiet) {
 function fBuyLine(k, n) { const f = S.fab, c = fUpCost(k, n); if (n < 1 || f.money < c) return false; f.money -= c; f.lines[k] += n; return true; }
 function fBuyUp(k) { const f = S.fab, c = Math.round(FUPS[k].cost(f[k])); if (f[k] >= FUPS[k].max || f.money < c) return false; f.money -= c; f[k]++; return true; }
 function fBuyModel() { const f = S.fab, m = FMODELS[f.model + 1]; if (!m || f.money < fModelCost(m) || f.stock >= 1) return false; f.money -= fModelCost(m); f.model++; return true; } // Lager muss leer sein: Umstellung der Produktion
+const fBonusCost = () => Math.round(Math.max(1e6, fWages() * 300, fBase() * 2)); // Betriebsrat: 5 min Löhne, mind. 2 Turbinen-Listenpreise
+function fPayBonus(quiet, now = Date.now()) { const f = S.fab; if (!fEv('streik', now) || f.money < fBonusCost()) return false;
+  f.money -= fBonusCost(); f.ev = null; f.moralUntil = now + 300000; fNote('🤝 Bonus gezahlt – die Leute sind motiviert: +25 % Tempo für 5 min'); if (!quiet) ping(1046); return true; }
+function fBuyMarket() { const f = S.fab, m = FMARKETS[f.exp + 1]; if (!m || f.money < m.cost) return false; f.money -= m.cost; f.exp++; return true; }
 function fAnsporn(now = Date.now()) { const f = S.fab; if (now < f.boostAt) return false; f.boostUntil = now + BOOST_S * 1000; f.boostAt = now + BOOST_CD * 1000; return true; }
 function fNeugruendung() { // Prestige der Fabrik: alles neu, dafür Patente (dauerhaft +10 % Preis je Patent) und Freischaltungen
   const f = S.fab, gain = fPatGain();
@@ -575,15 +591,17 @@ function fabTick(dt, now, quiet) {
     if (!f.order) { f.order = { need, reward: Math.round(need * fBase() * fPriceMult() * (1.35 + 0.2 * f.hafen)), until: now + 300000 }; fNote(`📦 Neuer Großauftrag: ${need} Turbinen`); }
     f.nextOrderAt = now + 480000 * (1 - 0.05 * f.hafen);
   }
-  if (f.ev && now >= f.ev.until) { if (f.ev.type === 'stoer') fNote(`🔧 Störung behoben`); f.ev = null; }
+  if (f.ev && now >= f.ev.until) { const t = f.ev.type; f.ev = null; if (t === 'stoer') fNote(`🔧 Störung behoben`);
+    if (t === 'streik') { f.ev = { type: 'streikt', until: now + FEVENTS.streikt.dur * 1000, line: null }; fNote('🪧 Kein Bonus – die Belegschaft streikt!'); } }
   if (!f.ev && now >= f.nextEvAt) {
     const r = Math.random(), pStoer = 0.5 * (1 - 0.2 * f.safety) * (1 - 0.02 * f.kantine);
-    const type = r < pStoer ? 'stoer' : r < pStoer + 0.25 ? 'vip' : 'stahl';
+    const type = r < pStoer ? 'stoer' : r < pStoer + 0.2 ? 'vip' : r < pStoer + 0.35 ? 'streik' : 'stahl';
     f.ev = { type, until: now + FEVENTS[type].dur * 1000, line: type === 'stoer' ? pickOne(Object.keys(FLINES)) : null };
     fNote(type === 'stoer' ? `🔥 Störung an der ${FLINES[f.ev.line].short}-Linie!` : FEVENTS[type].label);
     f.nextEvAt = now + rand(90, 200) * 1000;
   }
   if (f.werk === 1 && fEv('stoer', now)) fRepair(true);
+  if (f.werk === 1 && fEv('streik', now)) fPayBonus(true, now); // Werksleiterin verhandelt
   // Fertige Turbinen gehen sofort an den Markt; für einen offenen Großauftrag wird zurückgelegt
   if (f.sales === 1) fDeliver(quiet);
   fSell(true, f.order ? Math.min(f.order.need, fCap()) : 0, now);
@@ -593,11 +611,13 @@ function fabTick(dt, now, quiet) {
     if (n >= 1 && fBuyLine(k, n)) { fMgrAt.pm = now + 5000; fNote(`👷 Bolte: ${FLINES[k].short}-Linie +${n} → Stufe ${f.lines[k]}`); } }
   if (f.werk === 1 && ready('werk')) { // nächstes Modell, sonst der günstigste Ausbau
     const m = FMODELS[f.model + 1], k = Object.keys(FUPS).filter(k => f[k] < FUPS[k].max).sort((a, b) => FUPS[a].cost(f[a]) - FUPS[b].cost(f[b]))[0];
+    const mk = FMARKETS[f.exp + 1];
     if (m && fModelCost(m) <= spare && f.stock < 1 && fBuyModel()) { fMgrAt.werk = now + 8000; fNote(`🧑‍💼 Yilmaz: Produktion auf ${m.name} umgestellt`); }
+    else if (mk && mk.cost <= spare && fBuyMarket()) { fMgrAt.werk = now + 8000; fNote(`🧑‍💼 Yilmaz: Export nach ${mk.flag} ${mk.name} eröffnet`); }
     else if (k && FUPS[k].cost(f[k]) <= spare && fBuyUp(k)) { fMgrAt.werk = now + 8000; fNote(`🧑‍💼 Yilmaz: ${FUPS[k].name} Stufe ${f[k]}`); }
   }
 }
-const fabOk = f => fin(f, ['money', 'stock', 'sold', 'soldMW', 'earned', 'allEarned', 'boostUntil', 'boostAt', 'nextOrderAt', 'nextEvAt']) && f.stock >= 0 && f.sold >= 0 && lvlOk(f.model, FMODELS)
+const fabOk = f => fin(f, ['money', 'stock', 'sold', 'soldMW', 'earned', 'allEarned', 'boostUntil', 'boostAt', 'moralUntil', 'nextOrderAt', 'nextEvAt']) && lvlOk(f.exp, FMARKETS) && f.stock >= 0 && f.sold >= 0 && lvlOk(f.model, FMODELS)
   && Number.isInteger(f.pat) && f.pat >= 0 && Number.isInteger(f.resets) && f.resets >= 0
   && !!f.lines && Object.keys(FLINES).every(k => Number.isInteger(f.lines[k]) && f.lines[k] >= 1 && f.lines[k] <= 1e5)
   && fin(f.parts, ['blade', 'tower', 'nacelle']) && Object.keys(FUPS).every(k => lvlMax(f[k], FUPS[k].max)) && Object.keys(FMGR).every(k => [0, 1, 2].includes(f[k]))
@@ -773,7 +793,7 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false });
-const fresh = (now = Date.now()) => ({ v: 22, fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 23, fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 let fabMigrated = false;
@@ -816,6 +836,7 @@ function migrate(s) {
     s = { ...s, v: 21, fab: { ...freshFab(), sold, soldMW: sold * 3 } }; fabMigrated = true;
   }
   if (s?.v === 21) s = { ...s, v: 22, fab: { ...freshFab(), ...s.fab, allEarned: Number(s.fab?.earned) || 0 } }; // Idle-Fabrik: neue Ausbauten, Patente, Ansporn
+  if (s?.v === 22) s = { ...s, v: 23, fab: { exp: 0, moralUntil: 0, ...s.fab } }; // Exportmärkte, Betriebsrat
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -833,7 +854,7 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 22 && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 23 && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
   && (s.ppa === null || (fin(s.ppa, ['f', 'until']) && s.ppa.f > 0 && s.ppa.f < 2 && typeof s.ppa.name === 'string' && PPA_KINDS.some(k => k[0] === s.ppa.name))) && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
@@ -889,7 +910,7 @@ console.assert(seasonOf('cux', 0) === SEASONS[0] && seasonOf('bass', 0) === SEAS
     console.assert(valid(m) && m.research.mcur.id === 'island' && m.research.cur === null && m.skin === 'classic' && !valid({ ...fresh(), skin: '<x>' })
       && !valid({ ...fresh(), research: { done: {}, cur: { id: 'island', until: 1 }, mcur: null } }), 'Migration v14'); }
   { const m = migrate({ ...fresh(), v: 20, fab: { sold: 5000 } }); console.assert(valid(m) && m.fab.sold === 1250 && m.fab.money === 1.5e7, 'Migration v21'); }
-  { const o = { ...freshFab(), lines: { blade: 7, tower: 2, nacelle: 3, asm: 4 }, earned: 5e9 }; delete o.solar; delete o.pat; delete o.allEarned; const m = migrate({ ...fresh(), v: 21, fab: o }); console.assert(valid(m) && m.fab.lines.blade === 7 && m.fab.allEarned === 5e9 && m.fab.solar === 0, 'Migration v22'); }
+  { const o = { ...freshFab(), lines: { blade: 7, tower: 2, nacelle: 3, asm: 4 }, earned: 5e9 }; delete o.solar; delete o.pat; delete o.allEarned; const m = migrate({ ...fresh(), v: 21, fab: o }); console.assert(valid(m) && m.fab.lines.blade === 7 && m.fab.allEarned === 5e9 && m.fab.solar === 0 && m.fab.exp === 0, 'Migration v22'); }
   console.assert(valid(migrate({ ...fresh(), v: 14, run: undefined })) && !valid({ ...fresh(), run: { evil: true } }), 'Migration v15');
   console.assert(parseSave(JSON.stringify({ ...fresh(), stocks: { ...newStocks(), vers: { ...newStocks().vers, n: 0, cost: -1.4551915228366852e-11 } } }))?.stocks.vers.cost === 0, 'Rundungsrest Aktien');
   console.assert(!valid({ ...fresh(), view: 'bass' }) && !valid({ ...fresh(), offers: [{ city: '<img>', need: 1, dur: 1, reward: 1 }] }), 'Validierung');
@@ -1579,6 +1600,8 @@ $('fabMode').addEventListener('click', act(e => {
   else if (what === 'up' && fBuyUp(k)) ping(988);
   else if (what === 'model' && fBuyModel()) { ping(1318); confetti(); toast(`🚀 Produktion läuft jetzt auf ${fModel().name} (${fModel().mw} MW)`); }
   else if (what === 'repair') fRepair(false);
+  else if (what === 'bonus') fPayBonus(false);
+  else if (what === 'mkt' && fBuyMarket()) { const x = FMARKETS[f.exp]; toast(`🌍 Export nach ${x.flag} ${x.name} eröffnet!`); ping(1318); confetti(); }
   else if (what === 'mgr') { if (f[k]) f[k] = f[k] === 1 ? 2 : 1; else if (f.money >= FMGR[k].cost) { f.money -= FMGR[k].cost; f[k] = 1; ping(1046); } }
 }));
 $('export').addEventListener('click', () => {
@@ -1856,6 +1879,7 @@ function renderGoals() {
     Gemeistert: <b>${chalCount()}/${Object.keys(CHAL).length}</b> · Bonus <b>+${pct(CHAL_BONUS * chalCount())}</b> Einnahmen`);
 }
 let fabView = false;
+const fHist = []; let fHistAt = 0, fHistE = null; // Einnahmen je 10 s für die Verlaufskurve (nur im Speicher)
 function renderFab() {
   const f = S.fab, now = Date.now(), d = demand(now), bn = fBottleneck(), price = fPrice(now), m = fModel(), nx = FMODELS[f.model + 1];
   $('title').textContent = '🏭 Turbinenfabrik';
@@ -1866,16 +1890,27 @@ function renderFab() {
   $('fStockLbl').textContent = f.order ? 'Lager · für Auftrag' : 'Lager';
   const ev = f.ev && now < f.ev.until ? f.ev : null;
   $('fEvent').hidden = !ev;
-  if (ev) setHtml($('fEvent'), ev.type === 'stoer' ? `<b class="bad">🔥 Störung an der ${FLINES[ev.line].short}-Linie!</b> Die Linie steht still (behebt sich nach ${fmtClock((ev.until - now) / 1000)} min von selbst).
+  if (ev) setHtml($('fEvent'), ev.type === 'streik' ? `<b class="bad">${FEVENTS.streik.label}</b> Noch ${Math.ceil((ev.until - now) / 1000)} s, dann stehen 60 s lang alle Linien.
+    <button data-f="bonus" style="width:100%;margin-top:8px"${f.money < fBonusCost() ? ' disabled' : ''}>💶 Bonus zahlen (${fmtMoney(fBonusCost())}) – danach 5 min +25 % Tempo</button>`
+    : ev.type === 'streikt' ? `<b class="bad">${FEVENTS.streikt.label}</b> · noch ${Math.ceil((ev.until - now) / 1000)} s` : ev.type === 'stoer' ? `<b class="bad">🔥 Störung an der ${FLINES[ev.line].short}-Linie!</b> Die Linie steht still (behebt sich nach ${fmtClock((ev.until - now) / 1000)} min von selbst).
     <button data-f="repair" style="width:100%;margin-top:8px"${f.money < fRepairCost() ? ' disabled' : ''}>🔧 Techniker rufen (${fmtMoney(fRepairCost())})</button>`
     : `<b>${FEVENTS[ev.type].label}</b> · noch ${fmtClock((ev.until - now) / 1000)} min`);
   const bt = $('fBoost');
   bt.textContent = fBoost(now) ? `⚡ Ansporn läuft: doppeltes Tempo noch ${Math.ceil((f.boostUntil - now) / 1000)} s` : now >= f.boostAt ? '📣 Ansporn: Chef brüllt alle an – 30 s doppeltes Tempo'
     : `📣 Ansporn wieder bereit in ${fmtClock((f.boostAt - now) / 1000)} min${f.pat >= 5 ? ' (automatisch)' : ''}`;
   bt.disabled = now < f.boostAt;
-  setHtml($('fMarket'), `📈 <b>Markt:</b> Nachfrage <b class="${d >= 1 ? 'good' : 'bad'}">${pct(d)}</b> ${demand(now + 15000) > d ? '↑' : '↓'} · Preis je ${m.name} <b>${fmtMoney(price)}</b>${f.sales === 1 ? '' : ` · Zwischenhändler zahlt ${fmtMoney(price * 0.85)}`}<br>
+  if (now >= fHistAt) { if (fHistE !== null) fHist.push(Math.max(0, f.allEarned - fHistE) / 10); fHistE = f.allEarned; fHistAt = now + 10000; if (fHist.length > 60) fHist.shift(); }
+  const hm = Math.max(1, ...fHist), spark = fHist.length > 1 ? `<svg viewBox="0 0 100 24" preserveAspectRatio="none" style="width:100%;height:32px;display:block;margin-top:6px" aria-label="Einnahmen der letzten Minuten">
+    <polyline fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${fHist.map((v, i) => `${(i / (fHist.length - 1) * 100).toFixed(1)},${(23 - v / hm * 22).toFixed(1)}`).join(' ')}"/></svg>
+    <small>Einnahmen der letzten ${Math.round(fHist.length / 6)} min · Spitze ${fmtMoney(hm)}/s${now < f.moralUntil ? ' · 🤝 motiviert +25 %' : ''}${now < fFrenzyUntil ? ' · ✨ AKKORD ×5' : ''}</small>` : '';
+  const bm = FMARKETS[fBestMkt(now)];
+  setHtml($('fMarket'), `📈 <b>Markt:</b> bester Preis in ${bm.flag} ${bm.name} <b class="${fMktVal(now) >= 1 ? 'good' : 'bad'}">${pct(fMktVal(now))}</b> · Preis je ${m.name} <b>${fmtMoney(price)}</b>${f.sales === 1 ? '' : ` · Zwischenhändler zahlt ${fmtMoney(price * 0.85)}`}<br>
     🧾 Material je Turbine ${fmtMoney(fMat1())} · 👷 ${nf0.format(fStaff())} Leute kosten ${fmtMoney(fWages())}/s<br>
-    🛠 <b>Wartungsverträge:</b> ${nf0.format(f.soldMW)} MW zahlen <b>${fmtMoney(fSvc())}/s</b> · Grundeinnahmen ${fmtMoney(fBaseInc())}/s${f.pat ? `<br>📜 ${f.pat} Patente: +${f.pat * 10} % Preis` : ''}`);
+    🛠 <b>Wartungsverträge:</b> ${nf0.format(f.soldMW)} MW zahlen <b>${fmtMoney(fSvc())}/s</b> · Grundeinnahmen ${fmtMoney(fBaseInc())}/s${f.pat ? `<br>📜 ${f.pat} Patente: +${f.pat * 10} % Preis` : ''}${spark}`);
+  const nm = FMARKETS[f.exp + 1];
+  setHtml($('fExp'), `Verkauft wird automatisch dorthin, wo gerade am meisten gezahlt wird. Jedes Land hat eine eigene Nachfrage-Welle.<div style="display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;margin-top:8px">
+    ${FMARKETS.slice(0, f.exp + 1).map((x, i) => { const v = mDemand(i, now) * x.f; return `<span>${x.flag} ${x.name}${i === fBestMkt(now) ? ' ⭐' : ''}</span><progress max="1.6" value="${v.toFixed(3)}" style="width:100%"></progress><b class="${v >= 1 ? 'good' : 'bad'}">${pct(v)}</b>`; }).join('')}</div>
+    ${nm ? `<button data-f="mkt" style="width:100%;margin-top:8px"${f.money < nm.cost ? ' disabled' : ''}>Export nach ${nm.flag} ${nm.name} eröffnen (${fmtMoney(nm.cost)}, Preise ×${nfMax1.format(nm.f)})</button>` : '<br>🌍 Alle Märkte erschlossen!'}`);
   setHtml($('fOrder'), f.order ? `<b>${f.order.need} Turbinen</b> für <b>${fmtMoney(f.order.reward)}</b> (${pct(0.35 + 0.2 * f.hafen)} über Listenpreis) · noch ${fmtClock(Math.max(0, (f.order.until - now) / 1000))} min
     <button data-f="deliver" style="width:100%;margin-top:8px"${f.stock < f.order.need ? ' disabled' : ''}>Liefern (${nf0.format(Math.floor(f.stock))}/${f.order.need} zurückgelegt)</button>`
     : `Gerade kein Auftrag. Nächster in ${fmtClock(Math.max(0, (f.nextOrderAt - now) / 1000))} min.`);
@@ -2467,7 +2502,7 @@ function drawFab(dt, t) {
     const run = fRunning(key); fBelt(c, key, y, run, dt, now);
     const n = Math.min(4, 1 + Math.floor((f.lines[key] - 1) / 3)), broken = fEv('stoer') && f.ev.line === key;
     for (let i = 0; i < n; i++) { const wx = 90 + i * 45, id = `w:${key}:${i}`;
-      if (fab.scene?.line === key && i === 0) continue; // ist gerade beim Chef
+      if (fab.scene?.line === key && i === 0 || fEv('streikt') && i > 0) continue; // beim Chef bzw. draußen beim Streik
       fPerson(c, wx, y + 18, { id, shirt: SHIRTS[(i + key.length) % SHIRTS.length], helm: '#ffd23a', vest: i % 2 === 0, dir: broken ? (now / 800 + i) % 6.28 : -Math.PI / 2, work: run ? now / (fBoost(now) ? 55 : 140) + i : 0 }); }
     if (broken) { // Rundumleuchte und Qualm
       const a = now / 150; c.fillStyle = 'rgba(255,40,40,.32)'; c.beginPath(); c.moveTo(168, y - 19); c.arc(168, y - 19, 60, a, a + 0.9); c.fill(); c.beginPath(); c.moveTo(168, y - 19); c.arc(168, y - 19, 60, a + Math.PI, a + Math.PI + 0.9); c.fill();
@@ -2511,6 +2546,23 @@ function drawFab(dt, t) {
     c.fillText(`⚡ ANSPORN ×2 · ${Math.ceil((S.fab.boostUntil - now) / 1000)} s`, 160, 142); }
   for (let i = 0; i < Math.min(10, S.fab.solar); i++) { const px = 8 + (i % 5) * 18 + (i >= 5 ? 300 : 0), py = 503; // Solardach-Module auf dem Grünstreifen
     c.fillStyle = '#1d3a63'; c.fillRect(px, py, 15, 11); c.strokeStyle = '#8fb3e0'; c.lineWidth = 0.5; c.strokeRect(px, py, 15, 11); c.beginPath(); c.moveTo(px + 7.5, py); c.lineTo(px + 7.5, py + 11); c.moveTo(px, py + 5.5); c.lineTo(px + 15, py + 5.5); c.stroke(); }
+  if (fEv('streik') || fEv('streikt')) { // Belegschaft mit Schildern vor dem Tor
+    const signs = ['MEHR LOHN!', 'KAFFEE!', '35-STD-WOCHE', 'BOLTE RAUS!', 'BONUS JETZT'];
+    for (let i = 0; i < (fEv('streikt') ? 5 : 3); i++) { const px = 60 + i * 26 + Math.sin(now / 400 + i) * 2, py = 424 + (i % 2) * 10;
+      fPerson(c, px, py, { id: 'strike:' + i, shirt: SHIRTS[i % SHIRTS.length], helm: '#ffd23a', dir: -Math.PI / 2, work: now / 180 + i });
+      const sy = py - 15 + Math.sin(now / 250 + i) * 2; c.fillStyle = '#8b6a3e'; c.fillRect(px - 0.5, sy, 1, 10); c.fillStyle = '#fff'; c.fillRect(px - 13, sy - 7, 26, 9);
+      c.fillStyle = '#c0392b'; c.font = '800 5px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(signs[i], px, sy - 2.5); }
+  }
+  // Goldkiste: ab und zu auf dem Hallenboden – antippen!
+  if (!fab.gold && now > (fab.goldAt ??= now + rand(60000, 150000))) { const [gx, gy] = pickOne([[150, 206], [200, 274], [120, 342], [300, 120 + 270], [80, 274]]); fab.gold = { x: gx, y: gy, until: now + 20000 }; }
+  if (fab.gold) { const g = fab.gold;
+    if (now > g.until) { fab.gold = null; fab.goldAt = now + rand(120000, 300000); }
+    else { const bob = Math.sin(now / 200) * 1.5, gl = c.createRadialGradient(g.x, g.y, 2, g.x, g.y, 22); gl.addColorStop(0, 'rgba(255,215,0,.55)'); gl.addColorStop(1, 'rgba(255,215,0,0)');
+      c.fillStyle = gl; c.fillRect(g.x - 22, g.y - 22, 44, 44); c.fillStyle = '#c9961a'; c.fillRect(g.x - 7, g.y - 6 + bob, 14, 11); c.fillStyle = '#ffd23a'; c.fillRect(g.x - 7, g.y - 6 + bob, 14, 4);
+      c.fillStyle = '#8b5a00'; c.fillRect(g.x - 1, g.y - 6 + bob, 2, 11);
+      for (let i = 0; i < 3; i++) { const a = now / 300 + i * 2.1; c.fillStyle = '#fff6c0'; c.fillRect(g.x + Math.cos(a) * 12, g.y + Math.sin(a) * 9 + bob, 1.6, 1.6); }
+      fab.hits.push({ x: g.x, y: g.y, r: 16, id: 'gold' }); }
+  }
   // Leute, Stapler, Putzkraft, Raucher, Besucher
   fStepAgents(c, now, dt);
   // Dialog-Szene
@@ -2547,6 +2599,7 @@ function drawFab(dt, t) {
 const FQUIPS = {
   w: ['Noch 3 Stunden bis Feierabend.', 'Wer hat meinen Schraubenschlüssel?', 'Läuft!', 'Ich mach das hier seit 20 Jahren.', 'Pssst, der Chef guckt!', 'Haben wir schon Mittag?', 'Drei Blätter, ein Turm, eine Gondel. Jeden Tag.'],
   broken: ['Hat jemand den Reset-Knopf gesehen?', 'Das war ich nicht!', 'Aus und wieder an?'],
+  strike: ['Wir wollen mehr!', 'Solidarität!', 'Erst Bonus, dann Arbeit!', 'Bolte, komm raus!'],
   smoke: ['Nur noch eine!', 'Ich hör ab Montag auf.', 'Hast du mal Feuer?', 'Hast du gehört? Bolte hat wieder rumgebrüllt.'],
   cleaner: ['Nicht über meinen frisch gewischten Boden!', 'Ich seh alles. ALLES.', 'Wer war das mit dem Kaffeefleck?!'],
   eat: ['Schnitzel ist aus.', 'Mmmh, Currywurst!', 'Der Kaffee hier ist besser als zu Hause.', 'Pause ist heilig.'],
@@ -2558,6 +2611,13 @@ const FQUIPS = {
     sales: ['Ich verkauf dir auch Wind in Dosen.', 'Der Kunde ist König. Meistens.'],
     pm: ['ENGPASS! ÜBERALL ENGPASS!', 'Takt! Takt! Takt!'], werk: ['Sicherheit geht vor. Und dann Tempo.', 'Wer hat die Brandschutztür offen gelassen?!'] },
 };
+function fGold(now = Date.now()) { // Belohnung der Goldkiste
+  const f = S.fab, kind = pickOne(['cash', 'cash', 'akkord', 'ansporn']);
+  fab.gold = null; fab.goldAt = now + rand(120000, 300000); confetti(); ping(1568);
+  if (kind === 'cash') { const g = Math.max(f.money * 0.05, (fTurbRate() * Math.max(0, fPrice(now) * fSaleF() - fMat1()) + fBaseInc() + fSvc()) * 600); fEarn(g); toast(`🎁 Goldkiste: +${fmtMoney(g)} (10 min Einnahmen)!`); fNote(`🎁 Goldkiste: +${fmtMoney(g)}`); }
+  else if (kind === 'akkord') { fFrenzyUntil = now + 20000; toast('🎁 Goldkiste: AKKORD! 20 s fünffaches Tempo'); fNote('🎁 Goldkiste: Akkord ×5'); fSay('mgr:chef', 'AKKORD, LEUTE!!! JETZT!!!', 3000, 'yell'); }
+  else { f.boostAt = 0; fAnsporn(now); toast('🎁 Goldkiste: Ansporn sofort wieder da und läuft!'); fNote('🎁 Goldkiste: Ansporn'); }
+}
 fcv.addEventListener('pointerdown', e => {
   if (!fabView) return;
   const r = fcv.getBoundingClientRect(), x = (e.clientX - r.left - fab.ox) / fab.k, y = (e.clientY - r.top - fab.oy) / fab.k;
@@ -2565,6 +2625,7 @@ fcv.addEventListener('pointerdown', e => {
   for (const h of fab.hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < h.r && d < bd) { best = h; bd = d; } }
   if (!best) return;
   const id = best.id, [kind, a, b] = id.split(':');
+  if (kind === 'gold') { fGold(); return; }
   if (kind === 'office') {
     if (!fHired(a)) { fSay(id, `Büro frei – stell ${fOffice(a).who} unten ein!`, 2500); return; }
     if (S.fab[a] !== 2 && fStartScene(a)) { fSay(id, pickOne(['Schick mir mal einen rein!', 'Wer stört?!', 'Herein!']), 2200, 'yell'); ping(523); }
