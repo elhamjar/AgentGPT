@@ -146,6 +146,7 @@
   <button role="tab" data-tab="info" aria-selected="false"><span aria-hidden="true">📊</span>Info</button>
 </nav>
 <main>
+  <div class="info tut" id="away" hidden><span id="awayTxt"></span><button id="awayOk">Weiterspielen</button></div>
   <section data-panel="park">
     <div class="info tut" id="tut" hidden><span id="tutTxt"></span><button id="tutNext">Weiter</button></div>
     <div class="buyrow"><button id="buy">Turbine bauen</button><button id="buy10">×10</button></div>
@@ -372,7 +373,8 @@ const MGR = {
   expand: { name: '🌍 Expansionsleiter', desc: 'Eröffnet neue Standorte (günstigster zuerst) und kauft Standort-Spezialisierungen, Blattheizung und Hubschrauber, sobald ein Park 10 bzw. 20 Turbinen hat. Behält 50 % Reserve', cost: 100000 },
   cfo: { name: '🏦 Finanzchef', desc: 'Tilgt Kredite automatisch mit allem freien Geld über einem Polster von etwa 2 Minuten Einnahmen (mind. 5.000 €)', cost: 20000 },
   lab: { name: '🔬 Forschungsleiter', desc: 'Startet automatisch das günstigste verfügbare Forschungs- oder Megaprojekt. Behält 50 % Reserve', cost: 150000 },
-  stock: { name: '💹 Börsenmakler', desc: 'Kauft Aktien, die ein laufendes Ereignis antreibt, und Schnäppchen unter 85 % des Grundwerts (max. 20 % deines Kapitals je Kauf), verkauft, sobald ein Ereignis den Kurs drückt, er wieder beim Grundwert ist oder (nicht mehr billig) 3 % Gewinn bringt', cost: 75000 },
+  dispo: { name: '📦 Disponent', desc: 'Nimmt den lukrativsten Lieferauftrag an, den deine Parks sicher schaffen, und holt die Belohnungen erledigter Tagesaufgaben ab – auch offline', cost: 40000 },
+  stock: { name: '💹 Börsenmakler', desc: 'Kauft Aktien, die ein laufendes Ereignis antreibt, und Schnäppchen unter 85 % des Grundwerts (max. 20 % deines Kapitals bzw. 30 min Einnahmen je Kauf), verkauft, sobald ein Ereignis den Kurs drückt, er wieder beim Grundwert ist oder (nicht mehr billig) 3 % Gewinn bringt', cost: 75000 },
 };
 const MGR0 = () => Object.fromEntries(Object.keys(MGR).map(k => [k, 0]));
 // Erfundene Firmen. ev: Kurs-Schub, solange in einem deiner Parks dieses Ereignis läuft
@@ -406,7 +408,7 @@ const INS_RATE = 0.03, INS_COVER = 0.75;                    // Versicherung: Pr�
 const LOAN_RATE = 0.03;                                     // Kreditzinsen pro Spieltag
 const SEASON_S = HOUR_S * 24 * 3;                           // eine Jahreszeit = 3 Spieltage = 30 min
 const ACH_BONUS = 0.02, PRESTIGE_BONUS = 0.1, PRESTIGE_MIN = 1e7;
-const OFFLINE_CAP_S = 8 * 3600, OFFLINE_STEP_S = 10;
+const OFFLINE_CAP_S = 24 * 3600, OFFLINE_STEP_S = 10, OFFLINE_MAX_STEPS = 2880; // lange Pausen in größeren Schritten, damit das Laden schnell bleibt
 const SAVE_KEY = 'windpark-cux';
 // Strompreis über den Tag (Faktor je Stunde): nachts billig, Abendspitze teuer
 const PRICE_CURVE = [0.6, 0.55, 0.5, 0.5, 0.55, 0.7, 0.95, 1.2, 1.25, 1.1, 1, 0.9, 0.8, 0.8, 0.85, 0.95, 1.15, 1.4, 1.55, 1.5, 1.3, 1.1, 0.9, 0.7];
@@ -504,7 +506,7 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false });
-const fresh = (now = Date.now()) => ({ v: 16, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 17, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 function migrate(s) {
@@ -537,6 +539,7 @@ function migrate(s) {
   }
   if (s?.v === 14) s = { ...s, v: 15, run: {} }; // Ziele, die schon erfüllt sind, gibt es beim nächsten Blick
   if (s?.v === 15) s = { ...s, v: 16, chal: null, chalDone: {}, deep: 0 };
+  if (s?.v === 16) s = { ...s, v: 17, mgr: { ...MGR0(), ...s.mgr } };
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -554,7 +557,7 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 16 && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 17 && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
   && lvlMax(s.lep, LEP_COST.length) && lvlMax(s.soft, SOFT_COST.length) && lvlMax(s.tut, TUT.length)
@@ -832,18 +835,29 @@ function trade(k, n, quiet) { // n > 0 kaufen, n < 0 verkaufen; 1 % Gebühr
 const maxBuy = k => Math.max(0, Math.floor(S.money / (S.stocks[k].p * (1 + STOCK_FEE))));
 const countDown = () => allTurbines().filter(t => t.down).length;
 // Ein Pfad für laufendes Spiel, Hintergrund-Tab und geschlossenes Spiel
+function showAway(span, capped, rows) {
+  setHtml($('awayTxt'), `👋 <b>Willkommen zurück!</b> Du warst ${fmtDuration(span)} weg${capped ? ` (mehr als ${OFFLINE_CAP_S / 3600} h zählen nicht)` : ''}.
+    <div class="ach">${rows.filter(([, v]) => v !== 0).map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>`);
+  $('away').hidden = false;
+}
 function tick(now) {
   const dt = (now - S.last) / 1000;
   if (dt > 5) { // war weg: in 10-s-Schritten nachsimulieren, ohne Einzelmeldungen
-    const span = Math.min(dt, OFFLINE_CAP_S), money0 = S.money, down0 = countDown();
-    for (let t = now - span * 1000, left = span; left > 0; left -= OFFLINE_STEP_S) {
-      const d = Math.min(OFFLINE_STEP_S, left);
+    const span = Math.min(dt, OFFLINE_CAP_S), stepS = Math.max(OFFLINE_STEP_S, span / OFFLINE_MAX_STEPS);
+    const b = { money: S.money, mwh: S.stats.mwh, turb: allTurbines().length, res: Object.keys(S.research.done).length, jobs: S.stats.jobs, quests: S.stats.quests, down: countDown(), sites: Object.keys(S.sites).length };
+    for (let t = now - span * 1000, left = span; left > 0; left -= stepS) {
+      const d = Math.min(stepS, left);
       t += d * 1000;
       step(d, t, true);
     }
-    const gain = S.money - money0, broke = countDown() - down0;
-    if (Math.abs(gain) >= 1 || broke > 0) toast(`Während du weg warst (${fmtDuration(span)}): ${gain >= 0 ? '+' : ''}${fmtMoney(gain)}`
-      + (broke > 0 ? ` · ${broke} Turbine${broke > 1 ? 'n' : ''} ausgefallen` : ''));
+    const gain = S.money - b.money, broke = countDown() - b.down;
+    if (span >= 60) showAway(span, dt > OFFLINE_CAP_S, [
+      [gain >= 0 ? '💰 Verdient' : '💸 Ausgegeben', `${gain >= 0 ? '+' : ''}${fmtMoney(gain)}`],
+      ['⚡ Strom erzeugt', `${fmtNum(S.stats.mwh - b.mwh)} MWh`],
+      ['🌬 Neue Turbinen', allTurbines().length - b.turb], ['🌍 Neue Standorte', Object.keys(S.sites).length - b.sites],
+      ['🔬 Forschung fertig', Object.keys(S.research.done).length - b.res], ['📦 Aufträge erfüllt', S.stats.jobs - b.jobs],
+      ['🎯 Tagesaufgaben abgeholt', S.stats.quests - b.quests], ['🔧 Gerade defekt', Math.max(0, broke)]]);
+    else if (Math.abs(gain) >= 1) toast(`Während du weg warst: ${gain >= 0 ? '+' : ''}${fmtMoney(gain)}`);
   } else if (dt > 0) step(dt, now, false);
   S.last = now;
 }
@@ -1000,12 +1014,8 @@ $('saveSite').addEventListener('click', act(() => {
   if (n) { S.saving.target = SITES[n].unlock; S.saving.on = true; savedMsg = false; }
 }));
 for (const el of [$('research'), $('mega')]) el.addEventListener('click', act(e => { const b = e.target.closest('button[data-r]'); if (b && startResearch(b.dataset.r)) ping(988); }));
-$('quests').addEventListener('click', act(e => {
-  const b = e.target.closest('button[data-q]'), x = b && S.quests.list[+b.dataset.q];
-  if (!x || x.claimed || questProg(x) < x.need) return;
-  x.claimed = true; S.money += x.reward; S.stats.quests++;
-  toast(`🎯 Tagesaufgabe erledigt: +${fmtMoney(x.reward)}`); ping(1318); confetti();
-}));
+$('quests').addEventListener('click', act(e => { const b = e.target.closest('button[data-q]'); if (b) claimQuest(S.quests.list[+b.dataset.q], false); }));
+$('awayOk').addEventListener('click', () => { $('away').hidden = true; });
 $('skins').addEventListener('click', act(e => { const b = e.target.closest('[data-skin]'); if (b && SKINS[b.dataset.skin].ok()) S.skin = b.dataset.skin; }));
 $('upDeep').addEventListener('click', act(() => { const c = deepCost(S.deep); if (res('world') && S.money >= c) { S.money -= c; S.deep++; ping(1318); toast(`🧪 Grundlagenforschung Stufe ${S.deep}: +${pct(DEEP_BONUS * S.deep)} Einnahmen`); } }));
 $('tutNext').addEventListener('click', act(() => { S.tut++; }));
@@ -1039,6 +1049,23 @@ function makeQuests() {
   return keys.map(k => ({ k, base: QUESTS[k].get(), need: QUESTS[k].need(), reward, claimed: false }));
 }
 const questProg = x => Math.max(0, QUESTS[x.k].get() - x.base);
+function claimQuest(x, quiet) {
+  if (!x || x.claimed || questProg(x) < x.need) return;
+  x.claimed = true; S.money += x.reward; S.stats.quests++;
+  if (quiet) logMsg(`🎯 Tagesaufgabe abgeholt: +${fmtMoney(x.reward)}`);
+  else { toast(`🎯 Tagesaufgabe erledigt: +${fmtMoney(x.reward)}`); ping(1318); confetti(); }
+}
+// Disponent: so viel MWh schaffen die Parks in dur Sekunden bei typischem Wind (Kabel begrenzt)
+const expectMWh = dur => Object.keys(S.sites).reduce((a, id) => a + Math.min(S.sites[id].turbines.length * siteMW(id) * 0.35, cableCap(id)), 0) * dur / HOUR_S;
+function runDispo(now, quiet) {
+  for (const x of S.quests.list) claimQuest(x, quiet);
+  if (S.job) return;
+  let best = -1;
+  S.offers.forEach((o, i) => { if (o.need <= expectMWh(o.dur) * 0.8 && (best < 0 || o.reward > S.offers[best].reward)) best = i; });
+  if (best < 0) return;
+  const o = S.offers[best]; acceptOffer(best, now);
+  if (!quiet) logMsg(`📦 Disponent nimmt Auftrag ${o.city} an: ${fmtNum(o.need)} MWh für ${fmtMoney(o.reward)}`);
+}
 function checkDaily() {
   const d = dayNo();
   if (S.quests.d !== d) S.quests = { d, list: makeQuests() };
@@ -1084,7 +1111,8 @@ function runManagers(now, quiet) {
       const n = x.n; trade(k, -n, true);
       if (!quiet) logMsg(`💹 Makler verkauft ${nf0.format(n)} × ${d.name} zu ${nf1.format(x.p)} € (${why})`);
     } else if (x.n === 0 && spendable() > 0 && (push > 0 || (push === 0 && cheap))) { // disjunkt zur Verkaufsregel, sonst Kauf/Verkauf-Schleife
-      const n = Math.floor(spendable() * 0.2 / (x.p * (1 + STOCK_FEE)));
+      // höchstens ~30 min typische Einnahmen je Kauf: sonst verzinst sich der Börsengewinn mit dem ganzen Vermögen (lange Offline-Zeiten!)
+      const n = Math.floor(Math.min(spendable() * 0.2, Math.max(5000, typicalEps() * 1800)) / (x.p * (1 + STOCK_FEE)));
       if (n < 1) continue;
       trade(k, n, true);
       if (!quiet) logMsg(`💹 Makler kauft ${nf0.format(n)} × ${d.name} zu ${nf1.format(x.p)} € (${push > 0 ? 'Ereignis-Schub' : 'Schnäppchen'})`);
@@ -1102,6 +1130,7 @@ function runManagers(now, quiet) {
     }
   }
   const free = () => spendable() - reserve;
+  if (S.mgr.dispo === 1) runDispo(now, quiet);
   if (S.mgr.trade === 1 && S.h2Price >= 3 && S.h2 >= 100) { // in Paketen, sonst ein Verkauf (und eine Meldung) pro Bild
     const kg = Math.floor(S.h2), price = S.h2Price;
     sellH2(true);
