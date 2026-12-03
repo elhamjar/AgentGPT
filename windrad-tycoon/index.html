@@ -223,6 +223,7 @@
     <h2>Lackierung</h2>
     <div id="skins"></div>
     <h2>Spielstand</h2>
+    <div class="info" id="cloudInfo"></div>
     <div class="row2"><button id="export" class="ghost">Exportieren</button><button id="import" class="ghost">Importieren</button></div>
     <textarea id="saveCode" hidden rows="3" style="width:100%;margin-top:8px;font-size:12px" aria-label="Spielstand-Code"></textarea>
     <button class="ghost" id="reset">Spielstand zurücksetzen</button>
@@ -1198,11 +1199,11 @@ $('import').addEventListener('click', () => {
   let s = null;
   try { s = parseSave(atob(code.trim())); } catch (e) { try { s = parseSave(code); } catch (e2) { /* ungültig */ } }
   if (!s) { toast('❌ Ungültiger Spielstand-Code'); return; }
-  S = s; sel = S.view; save(); renderHud(); box.hidden = true; toast('✅ Spielstand geladen');
+  S = s; sel = S.view; save(); renderHud(); box.hidden = true; cloudSave(); toast('✅ Spielstand geladen');
 });
 $('reset').addEventListener('click', () => {
   if (!confirmTap($('reset'), '⚠️ Wirklich neu anfangen? Der Spielstand geht komplett verloren (auch Erfolge). Zum Bestätigen nochmal tippen.')) return;
-  S = fresh(); sel = S.view; save(); renderHud(); $('saveCode').hidden = true;
+  S = fresh(); sel = S.view; save(); renderHud(); $('saveCode').hidden = true; cloudSave();
 });
 function showTab(name) {
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
@@ -1432,6 +1433,7 @@ function renderBuild() {
   $('contract').disabled = !S.contract && S.money < CONTRACT_COST;
 }
 function renderGoals() {
+  setHtml($('cloudInfo'), `☁️ <b>Cloud-Speicher:</b> ${cloud.state}${cloud.ok ? ` · zuletzt gesichert ${new Date(cloud.ok).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`);
   const now = Date.now();
   if (S.job) {
     const j = S.job;
@@ -1983,12 +1985,65 @@ function frame(t) {
   }
   if (t - lastHud > 200) { renderHud(); lastHud = t; }
   if (now - lastSave > 5000) { checkDaily(); save(); lastSave = now; }
+  if (now - cloud.at > 60000) cloudSave();
   if (!gold && now >= nextGold) gold = { at: now };
   if (gold && now - gold.at > GOLD_MS) { gold = null; nextGold = now + rand(120, 300) * 1000; }
   requestAnimationFrame(frame);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else tick(Date.now()); });
-addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); cloudSave(); } else tick(Date.now()); });
+addEventListener('pagehide', () => { save(); cloudSave(); });
+
+// ===== Cloud-Speicher: privat je Person im Artifact-db (übersteht geleerten Browser-Speicher, geht geräteübergreifend) =====
+const cloud = { ref: null, ready: false, busy: false, again: false, at: 0, ok: 0, state: 'wird verbunden …' };
+async function packSave(text) { // gzip + base64: hält das Dokument weit unter 256 KiB
+  if (typeof CompressionStream === 'undefined') return { s: text };
+  const u = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return { z: btoa(bin) };
+}
+async function unpackSave(d) {
+  if (typeof d?.s === 'string') return d.s;
+  if (typeof d?.z !== 'string') return null;
+  const u = Uint8Array.from(atob(d.z), c => c.charCodeAt(0));
+  return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+async function cloudSave() {
+  if (!cloud.ready) return;
+  if (cloud.busy) { cloud.again = true; return; } // eine Schreibung zur Zeit; danach den neuesten Stand nachreichen
+  cloud.busy = true; cloud.at = Date.now();
+  try { await cloud.ref.set({ ...(await packSave(JSON.stringify(S))), at: Date.now() }); cloud.ok = Date.now(); cloud.state = 'aktiv'; }
+  catch (e) {
+    cloud.state = e?.code === 'quota_exceeded' ? 'Speicher voll – nur Browser-Speicher' : 'Sichern gerade nicht möglich, neuer Versuch in 1 Minute';
+    if (['revoked', 'invalid_argument', 'not_granted', 'capability_disabled'].includes(e?.code)) { cloud.ready = false; cloud.state = 'nicht verfügbar – nur Browser-Speicher'; }
+  }
+  cloud.busy = false;
+  if (cloud.again) { cloud.again = false; cloudSave(); }
+}
+async function cloudInit() {
+  const off = why => { cloud.state = why; };
+  if (!window.claude?.use) return off('nicht verfügbar (Spiel läuft außerhalb von Claude) – nur Browser-Speicher');
+  const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+  const uid = await user?.id();
+  if (!db || !uid) return off('nicht verfügbar – nur Browser-Speicher');
+  cloud.ref = db.doc(`data/users/${uid}/save`);
+  for (let i = 0; i < 3; i++) { // erst lesen, dann schreiben: ein leerer Browser-Stand darf die Cloud nie überschreiben
+    let snap;
+    try { snap = await cloud.ref.get(); } catch (e) { await new Promise(r => setTimeout(r, 2000 + Math.random() * 3000)); continue; }
+    let text = null, c = null;
+    try { text = snap.exists ? await unpackSave(snap.data()) : null; c = text && parseSave(text); } catch (e) { c = null; }
+    if (snap.exists && !c) { // unlesbar: aufheben statt überschreiben
+      try { await db.doc(`data/users/${uid}/savebak`).set({ ...snap.data() }); } catch (e) { return off('Cloud-Stand unlesbar, Sicherung fehlgeschlagen – nur Browser-Speicher'); }
+    }
+    // mehr Gesamtverdienst = weiter gespielt (wächst nur, auch über Repowering hinweg)
+    if (c && (c.lifetime > S.lifetime || (c.lifetime === S.lifetime && c.last > S.last))) {
+      S = c; sel = S.view; save(); tick(Date.now()); renderHud();
+      toast('☁️ Spielstand aus der Cloud geladen');
+    }
+    cloud.ready = true; cloud.state = 'aktiv';
+    return cloudSave();
+  }
+  off('nicht erreichbar – nur Browser-Speicher');
+}
 // Offline-fähig als App, wenn über https ausgeliefert (z. B. GitHub Pages); sonst still ignoriert
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -1996,6 +2051,7 @@ resize();
 tick(Date.now()); // Offline-Fortschritt sofort beim Laden
 renderHud();
 if (saveRescued) toast('⚠️ Alter Spielstand war nicht lesbar – er wurde als Sicherung aufbewahrt, nicht gelöscht');
+cloudInit().catch(() => { cloud.state = 'nicht verfügbar – nur Browser-Speicher'; });
 requestAnimationFrame(frame);
 </script>
 </body>
