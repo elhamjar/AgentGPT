@@ -278,8 +278,8 @@ const GEN_MW      = [3, 5, 8, 10, 12, 15, 18, 22, 26, 30];              // Gener
 const GEN_COST    = [2500, 9000, 30000, 90000, 250000, 1.5e6, 6e6, 3e7, 1.5e8]; // Preis der nächsten Stufe
 const ROTOR_RATED = [12, 11, 10, 9.5, 9, 8.5, 8, 7.5];          // Rotor-Stufe -> Volllast ab (m/s)
 const ROTOR_COST  = [1500, 6000, 20000, 60000, 180000, 2e6, 1.2e7];
-const CABLE_MW    = [30, 80, 200, 500, 1200, 3000];     // Seekabel je Park (MW), Kosten x Bau-Faktor
-const CABLE_COST  = [8000, 30000, 100000, 350000, 1200000];
+const CABLE_MW    = [30, 80, 200, 500, 1200, 3000, 6000, 12000];     // Seekabel je Park (MW), Kosten x Bau-Faktor
+const CABLE_COST  = [8000, 30000, 100000, 350000, 1200000, 5e6, 2.5e7];
 const BAT_MWH     = [0, 20, 60, 150, 400, 1000];        // Batteriespeicher je Park, 4 h Lade-/Entladedauer
 const BAT_COST    = [6000, 20000, 60000, 180000, 500000];
 const BAT_EFF = 0.9, BAT_CHEAP = 0.8, BAT_DEAR = 1.2;  // laden unter 80 %, entladen über 120 % des Tagespreises
@@ -402,7 +402,7 @@ const MGR = {
   repair: { name: '🔧 Werkstattleiter', desc: 'Repariert Defekte sofort und wartet abgenutzte Turbinen im idealen Moment: bei Flaute, Vereisung oder billigem Strom, nie kurz vor einem Sturm. Ab 50 % Zustand sofort', cost: 60000 },
   expand: { name: '🌍 Expansionsleiter', desc: 'Eröffnet neue Standorte (günstigster zuerst) und kauft Standort-Spezialisierungen, Blattheizung und Hubschrauber, sobald ein Park 10 bzw. 20 Turbinen hat. Behält 50 % Reserve', cost: 100000 },
   cfo: { name: '🏦 Finanzchef', desc: 'Tilgt Kredite automatisch mit allem freien Geld über einem Polster von etwa 2 Minuten Einnahmen (mind. 5.000 €)', cost: 20000 },
-  lab: { name: '🔬 Forschungsleiter', desc: 'Startet automatisch das günstigste verfügbare Forschungs- oder Megaprojekt. Behält 50 % Reserve', cost: 150000 },
+  lab: { name: '🔬 Forschungsleiter', desc: 'Startet automatisch das günstigste verfügbare Forschungs- oder Megaprojekt, danach Grundlagenforschung. Behält 50 % Reserve', cost: 150000 },
   dispo: { name: '📦 Disponent', desc: 'Nimmt den lukrativsten Lieferauftrag an, den deine Parks sicher schaffen, und holt die Belohnungen erledigter Tagesaufgaben ab – auch offline', cost: 40000 },
   stock: { name: '💹 Börsenmakler', desc: 'Kauft Aktien, die ein laufendes Ereignis antreibt, und Schnäppchen unter 85 % des Grundwerts (max. 20 % deines Kapitals bzw. 30 min Einnahmen je Kauf), verkauft, sobald ein Ereignis den Kurs drückt, er wieder beim Grundwert ist oder (nicht mehr billig) 3 % Gewinn bringt', cost: 75000 },
 };
@@ -1147,6 +1147,7 @@ function mgrWishes(now) {
   if (S.mgr.lab === 1) {
     const id = Object.keys(RESEARCH).filter(id => resAvail(id) && !S.research[slotOf(id)]).sort((a, b) => RESEARCH[a].cost - RESEARCH[b].cost)[0];
     if (id) w.lab = { name: RESEARCH[id].name, cost: RESEARCH[id].cost, buy: () => { S.research[slotOf(id)] = { id, until: now + resMin(id) * 60000 }; } };
+    else if (res('world')) w.lab = { name: `🧪 Grundlagenforschung Stufe ${S.deep + 1}`, cost: deepCost(S.deep), buy: () => { S.deep++; } }; // endlos fürs Endspiel
   }
   return w;
 }
@@ -1185,11 +1186,6 @@ function runManagers(now, quiet) {
     const kg = Math.floor(S.h2), price = S.h2Price;
     sellH2(true);
     if (!quiet) logMsg(`💼 H₂-Händler verkauft ${nf0.format(kg)} kg zu ${nf1.format(price)} €/kg`);
-  }
-  if (S.mgr.jobs === 1 && !S.job && S.offers.length) {
-    const i = S.offers.reduce((bi, o, j, a) => o.need / o.dur < a[bi].need / a[bi].dur ? j : bi, 0);
-    acceptOffer(i, now);
-    if (!quiet) logMsg(`📋 Disponent hat Auftrag ${S.job.city} angenommen`);
   }
   if (S.mgr.repair === 1) for (const [id, p] of Object.entries(S.sites)) {
     const why = repairMoment(id, p, now);
