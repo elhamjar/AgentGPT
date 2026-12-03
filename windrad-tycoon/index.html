@@ -207,6 +207,8 @@
     <h2>🏗 Megaprojekte</h2>
     <div class="info">Gigantische Bauprojekte fürs Endspiel. Sie haben eine eigene Baustelle, laufen also parallel zur Forschung, und bleiben beim Repowering erhalten.</div>
     <div id="mega" style="display:flex;flex-direction:column;gap:10px"></div>
+    <h2>🧪 Grundlagenforschung</h2>
+    <div class="res"><span id="deepTxt"></span><button id="upDeep"></button></div>
   </section>
   <section data-panel="goals" hidden>
     <h2>Tagesaufgaben</h2>
@@ -219,6 +221,9 @@
     <div class="info" id="runBox"></div>
     <h2>Repowering (Neustart mit Bonus)</h2>
     <div class="info" id="presBox"></div>
+    <label class="info" style="display:block">🏅 <b>Herausforderung für den nächsten Durchgang</b> (optional): Wer damit 10 Mio. € verdient, bekommt dauerhaft <b>+5 %</b> Einnahmen.<br>
+      <select id="chalPick" style="margin-top:6px;width:100%;font-size:16px;padding:6px;border-radius:8px"></select></label>
+    <div class="info" id="chalBox"></div>
     <button id="prestige">Repowering starten</button>
     <h2>Lackierung</h2>
     <div id="skins"></div>
@@ -333,6 +338,16 @@ const RUN = [
   { id: 'h2',    name: 'Wasserstoffwirtschaft', desc: '1.000 kg H₂ verkauft',          test: () => S.stats.h2Sold >= 1000 },
   { id: 'stock', name: 'Spekulant',        desc: '100.000 € an der Börse verdient',     test: () => S.stats.stock >= 1e5 },
 ];
+// Herausforderungen: beim Repowering wählbar; wer damit 10 Mio. € verdient, bekommt dauerhaft +5 %
+const CHAL_BONUS = 0.05;
+const CHAL = {
+  sturm: { name: '⛈ Sturmjahr',    desc: 'Stürme und Gewitter viel häufiger' },
+  solo:  { name: '🙅 Ohne Manager', desc: 'Keine Manager einstellbar' },
+  teuer: { name: '💸 Inflation',    desc: 'Turbinen doppelt so teuer' },
+};
+const chalCount = () => Object.keys(S.chalDone).length;
+// Grundlagenforschung nach der Klimaneutralen Welt: endlos, je Stufe +10 % Einnahmen
+const DEEP_BONUS = 0.1, deepCost = lvl => 2e9 * 3 ** lvl;
 // Lackierungen (nur Optik)
 const SKINS = {
   classic: { name: '⚪ Klassisch', ok: () => true },
@@ -489,7 +504,7 @@ const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITE
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false });
-const fresh = (now = Date.now()) => ({ v: 15, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 16, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 function migrate(s) {
@@ -521,6 +536,7 @@ function migrate(s) {
     s = { ...s, v: 14, blitz: 0, skin: 'classic', research: { ...s.research, cur: mega ? null : c, mcur: mega ? c : null } };
   }
   if (s?.v === 14) s = { ...s, v: 15, run: {} }; // Ziele, die schon erfüllt sind, gibt es beim nächsten Blick
+  if (s?.v === 15) s = { ...s, v: 16, chal: null, chalDone: {}, deep: 0 };
   return s;
 }
 const fin = (o, keys) => !!o && typeof o === 'object' && keys.every(k => Number.isFinite(o[k]));
@@ -538,7 +554,7 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 15 && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 16 && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
   && lvlMax(s.lep, LEP_COST.length) && lvlMax(s.soft, SOFT_COST.length) && lvlMax(s.tut, TUT.length)
@@ -619,7 +635,9 @@ const running = () => allTurbines().some(t => !t.down && !t.a);
 // Notfall: nichts läuft und nichts ist in Arbeit -> eine Reparatur darf ins Minus gehen (sonst Sackgasse)
 const emergency = () => !running() && !allTurbines().some(t => t.q > 0);
 const achCount = () => ACH.filter(a => S.ach[a.id]).length;
-const bonus = () => (1 + ACH_BONUS * achCount() + RUN_BONUS * runCount()) * (1 + PRESTIGE_BONUS * S.prestige) * (res('world') ? 1.25 : 1);
+const bonus = () => (1 + ACH_BONUS * achCount() + RUN_BONUS * runCount() + CHAL_BONUS * chalCount()) * (1 + PRESTIGE_BONUS * S.prestige) * (res('world') ? 1.25 : 1)
+  * (1 + DEEP_BONUS * S.deep) * (Date.now() < wishUntil ? 2 : 1);
+let wishUntil = 0; // Sternschnuppe: doppelte Einnahmen bis dahin (nur im Speicher)
 const towerMul = () => 1 + 0.04 * S.tower;
 const hubWind = p => p.wind * towerMul();
 const iced = p => p.event?.type === 'eis' && !p.heat;
@@ -630,7 +648,7 @@ const siteMW = id => mwEach() * (SITES[id].land ? landMW() : 1);
 const batCap = p => BAT_MWH[p.bat] * (res('storage') ? 1.5 : 1);
 const h2PerMWh = () => H2_PER_MWH * (res('h2') ? 1.25 : 1);
 const h2Mul = () => res('steel') ? 1.5 : 1; // Grünstahlwerk zahlt mehr je kg
-const tCost = (n, id) => Math.round(turbineCost(n, SITES[id].build) * (res('serial') ? 0.85 : 1) * (res('factory') ? 0.75 : 1));
+const tCost = (n, id) => Math.round(turbineCost(n, SITES[id].build) * (res('serial') ? 0.85 : 1) * (res('factory') ? 0.75 : 1) * (S.chal === 'teuer' ? 2 : 1));
 const roomLeft = id => SITES[id].land ? AREA_MAX[S.sites[id].area] - S.sites[id].turbines.length : Infinity;
 const canBuild = id => S.sites[id].event?.type !== 'protest';
 const areaCost = id => Math.round(AREA_COST[S.sites[id].area] * SITES[id].build * (SITES[id].areaMul || 1) * (S.sites[id].citizen ? 0.5 : 1));
@@ -649,6 +667,7 @@ function pickKind(id, now) {
   const site = SITES[id], se = seasonOf(id, now);
   const w = [0.4 * (1 - 0.25 * S.cms), 0.3 * site.storm * se.storm, 0.3 * site.flaute * se.flaute,
     se === SEASONS[3] && site.cold ? 0.25 : 0, se === SEASONS[1] ? 0.2 : 0, 0.07, 0.07, 0.05, se === SEASONS[0] || se === SEASONS[2] ? 0.1 : 0, site.land && !S.sites[id].citizen ? 0.12 : 0, se === SEASONS[1] ? 0.12 : 0.04]; // …, Vogelzug (Frühling/Herbst), Protest (nur an Land), Gewitter (v. a. Sommer)
+  if (S.chal === 'sturm') { w[1] *= 3; w[10] *= 3; }
   w.push(Math.max(0, 1 - w.reduce((a, b) => a + b))); // nichts
   let r = Math.random() * w.reduce((a, b) => a + b), k = 0;
   while (k < w.length - 1 && r >= w[k]) r -= w[k++];
@@ -864,9 +883,15 @@ const ACH = [
   { id: 'bird', name: 'Naturfreund',             desc: 'Vogelradar installiert',           test: () => S.radar > 0 },
   { id: 'stock', name: 'Börsenhai',              desc: '100.000 € an der Börse verdient',  test: () => S.stats.stock >= 1e5 },
   { id: 'pres', name: 'Repowering',              desc: 'Einmal mit Bonus neu gestartet',   test: () => S.prestige > 0 },
+  { id: 'chal', name: 'Herausforderer',          desc: 'Alle Herausforderungen gemeistert', test: () => chalCount() === Object.keys(CHAL).length },
+  { id: 'deep', name: 'Grundlagenforscher',      desc: '5 Stufen Grundlagenforschung',      test: () => S.deep >= 5 },
 ];
 const runCount = () => RUN.filter(a => S.run[a.id]).length;
 function checkAch() {
+  if (S.chal && !S.chalDone[S.chal] && S.earned >= PRESTIGE_MIN) {
+    S.chalDone[S.chal] = true;
+    toast(`🏅 Herausforderung gemeistert: ${CHAL[S.chal].name} (dauerhaft +${CHAL_BONUS * 100} % Einnahmen)`); ping(1318); confetti();
+  }
   for (const a of RUN) if (!S.run[a.id] && a.test()) {
     S.run[a.id] = true;
     toast(`🎯 Durchgangsziel: ${a.name} (+${RUN_BONUS * 100} % in diesem Durchgang)`); ping(1175);
@@ -923,10 +948,11 @@ function doPrestige() {
   if (S.earned < PRESTIGE_MIN || !confirmTap($('prestige'), `⚠️ Parks, Geld, Aktien und Technik werden zurückgesetzt – du erhältst ${g} Bonuspunkt(e) = dauerhaft +${g * PRESTIGE_BONUS * 100} % Einnahmen. Zum Bestätigen nochmal tippen.`)) return;
   // Statistik zählt je Durchgang neu; Strom/CO₂ und erledigte Aufgaben laufen über alle Durchgänge
   const prog = S.quests.list.map(questProg), stats = { ...fresh().stats, mwh: S.stats.mwh, quests: S.stats.quests };
-  const keep = { prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin };
-  S = { ...fresh(), ...keep }; sel = S.view; showTab('park');
+  const ch = $('chalPick').value, chal = Object.hasOwn(CHAL, ch) ? ch : null;
+  const keep = { prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin, chalDone: S.chalDone, deep: S.deep, chal };
+  S = { ...fresh(), ...keep }; sel = S.view; showTab('park'); $('chalPick').value = '';
   S.quests.list.forEach((x, i) => { x.base = QUESTS[x.k].get() - prog[i]; }); // Fortschritt der Tagesaufgaben bleibt
-  toast(`♻️ Repowering abgeschlossen: jetzt +${Math.round(S.prestige * PRESTIGE_BONUS * 100)} % Einnahmen`);
+  toast(`♻️ Repowering abgeschlossen: jetzt +${Math.round(S.prestige * PRESTIGE_BONUS * 100)} % Einnahmen${chal ? ` · Herausforderung: ${CHAL[chal].name}` : ''}`);
 }
 const act = fn => (...args) => { initAudio(); fn(...args); save(); renderHud(); };
 $('buy').addEventListener('click', act(() => buyTurbines(1)));
@@ -958,7 +984,7 @@ $('mgrs').addEventListener('click', act(e => {
   const b = e.target.closest('button[data-mgr]'), k = b?.dataset.mgr;
   if (!k) return;
   if (S.mgr[k]) S.mgr[k] = S.mgr[k] === 1 ? 2 : 1;
-  else if (S.money >= MGR[k].cost) { S.money -= MGR[k].cost; S.mgr[k] = 1; ping(1046); }
+  else if (S.chal !== 'solo' && S.money >= MGR[k].cost) { S.money -= MGR[k].cost; S.mgr[k] = 1; ping(1046); }
 }));
 $('stocks').addEventListener('click', act(e => {
   const b = e.target.closest('button[data-k]');
@@ -981,10 +1007,15 @@ $('quests').addEventListener('click', act(e => {
   toast(`🎯 Tagesaufgabe erledigt: +${fmtMoney(x.reward)}`); ping(1318); confetti();
 }));
 $('skins').addEventListener('click', act(e => { const b = e.target.closest('[data-skin]'); if (b && SKINS[b.dataset.skin].ok()) S.skin = b.dataset.skin; }));
+$('upDeep').addEventListener('click', act(() => { const c = deepCost(S.deep); if (res('world') && S.money >= c) { S.money -= c; S.deep++; ping(1318); toast(`🧪 Grundlagenforschung Stufe ${S.deep}: +${pct(DEEP_BONUS * S.deep)} Einnahmen`); } }));
 $('tutNext').addEventListener('click', act(() => { S.tut++; }));
 // Turbine im Bild antippen -> in der Liste zeigen
 $('sea').addEventListener('click', e => {
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (star) { const g = starPos(Date.now()); if (Math.hypot(x - g.x, y - g.y) < 40) {
+    star = null; nextStar = Date.now() + rand(90, 240) * 1000; wishUntil = Date.now() + 60000; initAudio(); ping(1760);
+    toast('🌠 Sternschnuppe! Wunsch erfüllt: 60 s doppelte Einnahmen'); confetti(); renderHud(); return;
+  } }
   if (gold) { const g = goldPos(Date.now()); if (Math.hypot(x - g.x, y - g.y) < 32) {
     const v = Math.round(Math.max(500, typicalEps() * 60));
     gold = null; nextGold = Date.now() + rand(120, 300) * 1000; S.money += v; S.stats.gulls++; initAudio(); ping(1568);
@@ -1020,6 +1051,10 @@ function checkDaily() {
 // Goldene Möwe: alle 2–5 Minuten (nur bei offenem Spiel), 12 s sichtbar, Antippen = 1 Minute typische Einnahmen
 let gold = null, nextGold = Date.now() + 90000;
 const GOLD_MS = 12000;
+// Sternschnuppe: nur nachts, langsam genug zum Antippen; Wunsch = 60 s doppelte Einnahmen
+const STAR_MS = 6000;
+let star = null, nextStar = Date.now() + 60000;
+const starPos = now => { const q = (now - star.at) / STAR_MS; return { x: star.x - q * W * 0.35, y: star.y + q * H * 0.12 }; };
 const goldPos = now => ({ x: -30 + (now - gold.at) / GOLD_MS * (W + 60), y: H * 0.22 + Math.sin((now - gold.at) / 600) * 12 });
 // Was Manager frei ausgeben dürfen: im Sparmodus nur das Geld über dem Sparziel
 const spendable = () => S.money - (S.saving.on ? S.saving.target : 0);
@@ -1400,9 +1435,9 @@ function renderBuild() {
   lvlButton($('upSoft'), '💻 Handelssoftware', S.soft, SOFT_COST, `+${(S.soft + 1) * 4} % Stromerlös, Speicher handeln geschickter`);
   $('mgrGoal').hidden = !mgrGoal;
   if (mgrGoal) setHtml($('mgrGoal'), `🤝 Die Manager sparen gemeinsam auf: <b>${mgrGoal.name}</b> (${MGR[mgrGoal.k].name})<br>${fmtMoney(Math.max(0, spendable()))} von ${fmtMoney(mgrGoal.need)} (inkl. 50 % Reserve). Der Finanzchef nutzt nur Geld darüber, der Makler hat Vorrang.`);
-  setHtml($('mgrs'), Object.entries(MGR).map(([k, m]) => `<button class="up" data-mgr="${k}"${!S.mgr[k] && S.money < m.cost ? ' disabled' : ''}>${S.mgr[k]
+  setHtml($('mgrs'), Object.entries(MGR).map(([k, m]) => `<button class="up" data-mgr="${k}"${!S.mgr[k] && (S.money < m.cost || S.chal === 'solo') ? ' disabled' : ''}>${S.mgr[k]
     ? upHtml(`${m.name}: ${S.mgr[k] === 1 ? 'AN' : 'PAUSIERT'}`, `${m.desc} · Tippen zum ${S.mgr[k] === 1 ? 'Pausieren' : 'Fortsetzen'}`)
-    : upHtml(`${m.name} einstellen`, `${m.desc} – ${fmtMoney(m.cost)}`)}</button>`).join(''));
+    : upHtml(`${m.name} einstellen`, S.chal === 'solo' ? 'Gesperrt: Herausforderung „Ohne Manager“' : `${m.desc} – ${fmtMoney(m.cost)}`)}</button>`).join(''));
   const hc = Math.round(HEAT_COST * b), lc = Math.round(HELI_COST * b);
   $('upHeat').hidden = !site.cold;
   $('upArea').hidden = $('citizen').hidden = !site.land; $('upHeli').hidden = !!site.land; // an Land fahren Lkw, kein Hubschrauber
@@ -1457,6 +1492,10 @@ function renderGoals() {
     Aktuell: <b>${S.prestige}</b> Punkte (+${pct(PRESTIGE_BONUS * S.prestige)}) · In diesem Durchgang verdient: ${fmtMoney(S.earned)}<br>
     ${S.earned >= PRESTIGE_MIN ? `Jetzt möglich: <b>+${g}</b> Punkt(e)` : `Möglich ab ${fmtMoney(PRESTIGE_MIN)} in diesem Durchgang`}`);
   $('prestige').disabled = S.earned < PRESTIGE_MIN;
+  if (!$('chalPick').options.length) $('chalPick').innerHTML = '<option value="">Keine – normaler Durchgang</option>' + Object.entries(CHAL).map(([k, c]) => `<option value="${k}">${c.name}: ${c.desc}</option>`).join('');
+  for (const o of $('chalPick').options) if (o.value) o.textContent = `${S.chalDone[o.value] ? '✅ ' : ''}${CHAL[o.value].name}: ${CHAL[o.value].desc}`;
+  setHtml($('chalBox'), `${S.chal ? `Laufende Herausforderung: <b>${CHAL[S.chal].name}</b> – ${CHAL[S.chal].desc}. ${S.chalDone[S.chal] ? '✅ geschafft!' : `Ziel: ${fmtMoney(PRESTIGE_MIN)} verdienen (${pct(Math.min(1, S.earned / PRESTIGE_MIN))})`}<br>` : ''}
+    Gemeistert: <b>${chalCount()}/${Object.keys(CHAL).length}</b> · Bonus <b>+${pct(CHAL_BONUS * chalCount())}</b> Einnahmen`);
 }
 function renderHud() {
   checkAch();
@@ -1468,7 +1507,7 @@ function renderHud() {
   $('title').textContent = `${site.flag} Windpark ${site.name}`;
   $('sound').textContent = S.sound ? '🔊' : '🔇';
   $('money').textContent = fmtMoney(S.money);
-  $('income').textContent = nf1.format(Object.keys(S.sites).reduce((s, k) => s + (flow[k]?.eps || 0), 0)) + ' €/s';
+  $('income').textContent = nf1.format(Object.keys(S.sites).reduce((s, k) => s + (flow[k]?.eps || 0), 0)) + ' €/s' + (now < wishUntil ? ` 🌠×2 ${Math.ceil((wishUntil - now) / 1000)} s` : '');
   $('power').textContent = nf1.format(f.prod) + ' MW';
   $('windv').textContent = nf1.format(p.wind) + ' m/s';
   $('windstate').textContent = windLabel(p.wind);
@@ -1514,7 +1553,7 @@ function renderHud() {
   if (visible('build')) { renderBuild(); renderSaving(); }
   if (visible('world')) renderWorld();
   if (visible('goals')) { renderGoals(); renderQuests(); renderSkins(); }
-  if (visible('lab')) renderLab();
+  if (visible('lab')) { renderLab(); renderDeep(); }
   if (visible('info')) renderInfo();
   if (visible('stock')) renderStocks();
   $('tut').hidden = S.tut >= TUT.length;
@@ -1573,6 +1612,11 @@ function renderLab() {
     btn.textContent = done ? (r.mega ? '✓ gebaut' : '✓ erforscht') : running ? `${fmtClock(Math.max(0, (cur.until - now) / 1000))} min` : `${fmtMoney(r.cost)} · ${r.min} min`;
     btn.disabled = done || running || !!cur || !resAvail(id) || S.money < r.cost;
   }
+}
+function renderDeep() {
+  const c = deepCost(S.deep), ok = res('world');
+  setHtml($('deepTxt'), `<b>🧪 Grundlagenforschung Stufe ${S.deep}</b><br>Endlos: jede Stufe dauerhaft +${pct(DEEP_BONUS)} Einnahmen (jetzt +${pct(DEEP_BONUS * S.deep)}), bleibt beim Repowering.${ok ? '' : '<br>🔒 braucht 🌍 Klimaneutrale Welt'}`);
+  $('upDeep').textContent = fmtMoney(c); $('upDeep').disabled = !ok || S.money < c;
 }
 function renderSkins() {
   const el = $('skins');
@@ -1941,6 +1985,16 @@ function draw(dt, t) {
       const gx = (t * 0.02 * (1 + i * 0.3) + i * 170) % (W + 40) - 20, gy = horizon * (0.3 + 0.13 * i) + Math.sin(t / 700 + i) * 6, fl = Math.sin(t / 140 + i * 2) * 3;
       ctx.beginPath(); ctx.moveTo(gx - 6, gy - fl); ctx.quadraticCurveTo(gx - 3, gy - 3, gx, gy); ctx.quadraticCurveTo(gx + 3, gy - 3, gx + 6, gy - fl); ctx.stroke();
     }
+  }
+  const nowMs = Date.now();
+  if (!star && night > 0.7 && nowMs >= nextStar) star = { at: nowMs, x: W * rand(0.55, 0.95), y: horizon * rand(0.12, 0.4) };
+  if (star && (nowMs - star.at > STAR_MS || night < 0.3)) { star = null; nextStar = nowMs + rand(90, 240) * 1000; }
+  if (star) { // Sternschnuppe mit Schweif
+    const g = starPos(nowMs), tail = ctx.createLinearGradient(g.x, g.y, g.x + W * 0.12, g.y - H * 0.04);
+    tail.addColorStop(0, 'rgba(255,255,230,0.9)'); tail.addColorStop(1, 'rgba(255,255,230,0)');
+    ctx.strokeStyle = tail; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.lineTo(g.x + W * 0.12, g.y - H * 0.04); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,220,0.3)'; ctx.beginPath(); ctx.arc(g.x, g.y, 12, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(g.x, g.y, 3.5, 0, 7); ctx.fill();
   }
   if (gold) { // goldene Möwe, größer und mit Schein
     const g = goldPos(Date.now()), fl = Math.sin(t / 110) * 6;
