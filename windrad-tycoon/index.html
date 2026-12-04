@@ -140,7 +140,7 @@
 <div class="stats">
   <div class="stat"><small id="moneyLbl">Kapital</small><b id="money">–</b></div>
   <div class="stat"><small>Einnahmen</small><b id="income">–</b></div>
-  <div class="stat"><small>Leistung hier</small><b id="power">–</b></div>
+  <div class="stat"><small>Leistung hier</small><b id="power">–</b><small id="incHere" hidden style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></small></div>
 </div>
 <canvas id="sea" aria-label="Aktueller Windpark"></canvas>
 <div class="wind">
@@ -2232,6 +2232,8 @@ function renderHud() {
   const inc = nf1.format(Object.keys(S.sites).reduce((s, k) => s + (flow[k]?.eps || 0), 0));
   $('income').textContent = L(inc + ' €/s', '€' + inc + '/s') + (now < wishUntil ? ` 🌠×2 ${Math.ceil((wishUntil - now) / 1000)} s` : '');
   $('power').textContent = nf1.format(f.prod) + ' MW';
+  const many = Object.keys(S.sites).length > 1, incH = nf1.format(f.eps || 0); // bei mehreren Parks: was dieser Park beiträgt
+  $('incHere').hidden = !many; if (many) $('incHere').textContent = L(`💶 ${incH} €/s hier`, `💶 €${incH}/s here`);
   $('windv').textContent = nf1.format(p.wind) + ' m/s';
   $('windstate').textContent = windLabel(p.wind);
   $('windfill').style.width = (100 - p.wind / 30 * 100) + '%';
