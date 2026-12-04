@@ -181,6 +181,7 @@
     <button id="upVisit" class="up"></button>
     <button id="upInfra" class="up"></button>
     <button id="upFarm" class="up"></button>
+    <button id="upXgen" class="up"></button>
     <button id="upShip" class="up"></button>
     <button id="upPort" class="up"></button>
     <button id="upArea" class="up"></button>
@@ -289,6 +290,7 @@
     <div class="info">🏭 <b>Deine Turbinenfabrik</b> – eigenes Kapital, läuft immer mit (auch im Windpark und offline). Drei Linien fertigen Bauteile aus zugekauftem Material, die Endmontage macht daraus Turbinen (3 Blätter + Turm + Gondel). Die langsamste Linie bestimmt das Tempo, fertige Turbinen werden automatisch verkauft. Alle paar Stufen kommt ein Meilenstein (×2 Tempo). <i>Tipp: Tippe auf Leute und Büros in der Halle!</i></div>
     <div class="info" id="fEvent"></div>
     <button id="fBoost" data-f="boost" style="width:100%;margin-top:8px"></button>
+    <button id="fFest" data-f="fest" class="ghost" style="width:100%;margin-top:8px"></button>
     <div class="info" id="fMarket"></div>
     <h2>📦 Großauftrag</h2>
     <div class="info" id="fOrder"></div>
@@ -476,12 +478,14 @@ const FUPS = {
   lean:    { name: '🧠 Lean-Management',     max: 10, cost: l => 5e7 * 2.6 ** l,   desc: () => '+6 % Tempo je Stufe (weniger Leerlauf an den Bändern)' },
   kita:    { name: '👶 Betriebskita',        max: 5,  cost: l => 2e7 * 2.4 ** l,   desc: () => '−20 % Streiks und +2 % Tempo je Stufe' },
   boden:   { name: '🧽 Rutschfeste Böden',   max: 3,  cost: l => 3e6 * 4 ** l,     desc: () => '−30 % Ausrutscher auf nassem Boden je Stufe' },
+  flotte:  { name: '🚚 Eigene Lkw-Flotte',   max: 10, cost: l => 3e7 * 2.4 ** l,   desc: () => '+4 % Verkaufspreis je Stufe (Lieferung frei Baustelle)' },
+  akademie:{ name: '🎓 Ausbildungszentrum',  max: 5,  cost: l => 4e7 * 2.8 ** l,   desc: () => '+3 % Tempo und −15 % Maschinenstörungen je Stufe' },
   solar:   { name: '☀️ Solardach',           max: 25, cost: l => 1e7 * 2.2 ** l,   desc: () => '+100 % Grundeinnahmen (Ersatzteile & Strom) je Stufe' },
 };
 const FMGR = {
-  sales: { name: '🤝 Vertriebsleiter', who: 'Herr Krämer',  desc: 'Verkauft zum vollen Preis statt über Zwischenhändler (−15 %) und liefert Großaufträge automatisch', cost: 2e7 },
-  pm:    { name: '👷 Produktionsleiter', who: 'Herr Bolte', desc: 'Baut alle 5 s die Engpass-Linie aus – mit höchstens der Hälfte des freien Kapitals', cost: 5e7 },
-  werk:  { name: '🧑‍💼 Werksleiterin', who: 'Frau Yilmaz',  desc: 'Repariert Störungen sofort und kauft alle 8 s neue Modelle und Ausbauten – mit höchstens der Hälfte des freien Kapitals', cost: 8e7 },
+  sales: { name: '🤝 Vertriebsleiter', icon: '🤝', who: 'Herr Krämer',  desc: 'Verkauft zum vollen Preis statt über Zwischenhändler (−15 %), liefert Großaufträge automatisch und kauft Marketing, Qualität, Service, Hafen, Lkw-Flotte und Exportmärkte', cost: 2e7 },
+  pm:    { name: '👷 Produktionsleiter', icon: '👷', who: 'Herr Bolte', desc: 'Baut die Engpass-Linie aus und kauft Automatisierung, Lean, Kantine, Schichten, Instandhaltung, Böden und Ausbildung', cost: 5e7 },
+  werk:  { name: '🧑‍💼 Werksleiterin', icon: '🧑‍💼', who: 'Frau Yilmaz',  desc: 'Repariert Störungen sofort, stellt auf neue Modelle um und kauft alle übrigen Ausbauten (auch die der fehlenden Kollegen)', cost: 8e7 },
 };
 const FEVENTS = {
   stoer: { label: '🔥 Maschinenstörung', dur: 90 },
@@ -508,12 +512,12 @@ const FPAT = [ // Freischaltungen durch Patente (Neugründung)
 const FAB_SVC = 500, FAB_BASE = 20000, FAB_WAGE = 500, BOOST_S = 30, BOOST_CD = 150; // Wartungsvertrag €/s je MW, Grundeinnahmen €/s (verhindert Sackgasse), Lohn €/s je Mitarbeiter, Ansporn
 const freshFab = (now = Date.now()) => ({ money: 1.5e7, lines: { blade: 1, tower: 1, nacelle: 1, asm: 1 }, parts: { blade: 0, tower: 0, nacelle: 0 },
   stock: 0, model: 0, ...Object.fromEntries(Object.keys(FUPS).map(k => [k, 0])), sales: 0, pm: 0, werk: 0, sold: 0, soldMW: 0, earned: 0,
-  allEarned: 0, pat: 0, resets: 0, boostUntil: 0, boostAt: 0, exp: 0, moralUntil: 0, order: null, nextOrderAt: now + 120000, ev: null, nextEvAt: now + 90000 });
+  allEarned: 0, pat: 0, resets: 0, boostUntil: 0, boostAt: 0, exp: 0, moralUntil: 0, festUntil: 0, festAt: 0, order: null, nextOrderAt: now + 120000, ev: null, nextEvAt: now + 90000 });
 const fModel = () => FMODELS[S.fab.model];
 const FROLL = [['vip', 0.1], ['streik', 0.08], ['stahl', 0.08], ['billig', 0.06], ['strom', 0.05], ['kuchen', 0.05], ['messe', 0.04], ['tuev', 0.04]]; // Anteile neben Störungen (Rest: ruhig)
 const fEv = (type, now = Date.now()) => S.fab.ev?.type === type && now < S.fab.ev.until;
 const fBoost = (now = Date.now()) => now < S.fab.boostUntil;
-const fSpeed = (now = Date.now()) => (1 + 0.06 * S.fab.lean) * (1 + 0.02 * S.fab.kita) * (fEv('strom', now) ? 0.5 : 1) * (fEv('kuchen', now) ? 1.25 : 1) * (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto) * 1.5 ** S.fab.schicht * (fBoost(now) ? 2 : 1) * (now < S.fab.moralUntil ? 1.25 : 1) * (now < fFrenzyUntil ? 5 : 1);
+const fSpeed = (now = Date.now()) => (now < S.fab.festUntil ? 1.3 : 1) * (1 + 0.03 * S.fab.akademie) * (1 + 0.06 * S.fab.lean) * (1 + 0.02 * S.fab.kita) * (fEv('strom', now) ? 0.5 : 1) * (fEv('kuchen', now) ? 1.25 : 1) * (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto) * 1.5 ** S.fab.schicht * (fBoost(now) ? 2 : 1) * (now < S.fab.moralUntil ? 1.25 : 1) * (now < fFrenzyUntil ? 5 : 1);
 const fMileN = k => FMILE.filter(m => S.fab.lines[k] >= m).length;
 const fNextMile = k => FMILE.find(m => S.fab.lines[k] < m);
 const fLineRate = k => FLINES[k].rate * S.fab.lines[k] * 2 ** fMileN(k) * fSpeed() / FLINES[k].per; // in Turbinen-Sätzen je Sekunde
@@ -528,7 +532,7 @@ const fMat1 = () => Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k]
 const fMsN = () => FMS.filter(m => S.fab.sold >= m).length;
 const demand = (now = Date.now()) => 1 + 0.15 * Math.sin(now / 240000 * 2 * Math.PI) + 0.05 * Math.sin(now / 57000 * 2 * Math.PI); // 80–120 %
 const fGreen = () => Math.min(0.5, greenMW() / 10000); // Grünstrom-Siegel: +1 % je 100 MW eigener Ökostrom-Leistung
-const fPriceMult = () => (1 + 0.1 * S.fab.mkt) * (1 + 0.05 * S.fab.qk) * (1 + 0.01 * S.prestige) * (1 + 0.1 * S.fab.pat) * 1.25 ** fMsN() * (1 + fGreen());
+const fPriceMult = () => (1 + 0.1 * S.fab.mkt) * (1 + 0.05 * S.fab.qk) * (1 + 0.01 * S.prestige) * (1 + 0.1 * S.fab.pat) * 1.25 ** fMsN() * (1 + fGreen()) * (1 + 0.04 * S.fab.flotte);
 const fBestMkt = (now = Date.now()) => FMARKETS.slice(0, S.fab.exp + 1).reduce((b, m, i) => mDemand(i, now) * m.f > mDemand(b, now) * FMARKETS[b].f ? i : b, 0);
 const fMktVal = (now = Date.now()) => { const i = fBestMkt(now); return mDemand(i, now) * FMARKETS[i].f; };
 const fPrice = (now = Date.now()) => fBase() * fPriceMult() * fMktVal(now) * (fEv('vip', now) ? 1.25 : 1);
@@ -545,7 +549,7 @@ const fBottleneck = () => Object.keys(FLINES).reduce((a, k) => fLineRate(k) < fL
 const fRepairCost = () => Math.round(fUpCost(S.fab.ev.line) * 0.05);
 const fPatGain = () => Math.max(0, Math.floor(Math.cbrt(S.fab.allEarned / 1e9) + 1e-9) - S.fab.pat); // 1 Mrd. gesamt = 1 Patent, 1 Bio. = 10, 1.000 Bio. = 100 (Kubikwurzel bremst die Spirale)
 const fWorkAt = {}; // wann eine Linie zuletzt wirklich gearbeitet hat (nur für die Anzeige)
-const fMgrAt = { pm: 0, werk: 0 }; // nächster erlaubter Manager-Kauf (nur im Speicher)
+const fMgrAt = { pm: 0, werk: 0, sales: 0 }; // nächster erlaubter Manager-Kauf (nur im Speicher)
 const fabLog = []; // was in der Fabrik passiert (Dialoge, Verkäufe) – nur im Speicher
 function fNote(msg) { fabLog.unshift(msg); fabLog.length = Math.min(fabLog.length, 6); }
 function fEarn(g) { S.fab.money += g; S.fab.earned += g; S.fab.allEarned += g; }
@@ -576,6 +580,10 @@ function fBuyModel() { const f = S.fab, m = FMODELS[f.model + 1]; if (!m || f.mo
 const fBonusCost = () => Math.round(Math.max(1e6, fWages() * 300, fBase() * 2)); // Betriebsrat: 5 min Löhne, mind. 2 Turbinen-Listenpreise
 function fPayBonus(quiet, now = Date.now()) { const f = S.fab; if (!fEv('streik', now) || f.money < fBonusCost()) return false;
   f.money -= fBonusCost(); f.ev = null; f.moralUntil = now + 300000; fNote('🤝 Bonus gezahlt – die Leute sind motiviert: +25 % Tempo für 5 min'); if (!quiet) ping(1046); return true; }
+const FEST_S = 180, FEST_CD = 1200; // Werksfest: 3 min +30 % Tempo, danach 20 min Pause
+const fFestCost = (now = Date.now()) => Math.round(Math.max(1e6, fIncS(now) * 120));
+function fFest(now = Date.now()) { const f = S.fab, c = fFestCost(now); if (now < f.festAt || f.money < c) return false;
+  f.money -= c; f.festUntil = now + FEST_S * 1000; f.festAt = now + FEST_CD * 1000; return true; }
 function fBuyMarket() { const f = S.fab, m = FMARKETS[f.exp + 1]; if (!m || f.money < m.cost) return false; f.money -= m.cost; f.exp++; return true; }
 function fAnsporn(now = Date.now()) { const f = S.fab; if (now < f.boostAt) return false; f.boostUntil = now + BOOST_S * 1000; f.boostAt = now + BOOST_CD * 1000; return true; }
 function fNeugruendung() { // Prestige der Fabrik: alles neu, dafür Patente (dauerhaft +10 % Preis je Patent) und Freischaltungen
@@ -617,7 +625,7 @@ function fabTick(dt, now, quiet) {
   if (f.ev && now >= f.ev.until) { const t = f.ev.type; f.ev = null; if (t === 'stoer') fNote(`🔧 Störung behoben`);
     if (t === 'streik') { f.ev = { type: 'streikt', until: now + FEVENTS.streikt.dur * 1000, line: null }; fNote('🪧 Kein Bonus – die Belegschaft streikt!'); } }
   if (!f.ev && now >= f.nextEvAt) {
-    const r = Math.random(), pStoer = 0.5 * (1 - 0.2 * f.safety) * (1 - 0.02 * f.kantine);
+    const r = Math.random(), pStoer = 0.5 * (1 - 0.2 * f.safety) * (1 - 0.02 * f.kantine) * (1 - 0.15 * f.akademie);
     // feste Anteile: was Sicherheit/Kantine an Störungen einsparen, wird zu ruhigen Phasen (nicht zu Stahl-Schocks)
     let x = r - pStoer, type = x < 0 ? 'stoer' : null;
     if (!type) for (const [k, w] of FROLL) if ((x -= w * (k === 'streik' ? 1 - 0.2 * f.kita : 1)) < 0) { type = k; break; }
@@ -635,19 +643,33 @@ function fabTick(dt, now, quiet) {
   // Fertige Turbinen gehen sofort an den Markt; für einen offenen Großauftrag wird zurückgelegt
   if (f.sales === 1) fDeliver(quiet);
   fSell(true, f.order ? Math.min(f.order.need, fCap()) : 0, now);
-  // Manager kaufen nur mit der Hälfte des freien Kapitals (Rücklage: Material für 5 Turbinen) -> Kapital wächst trotzdem weiter
-  const spare = (f.money - fMat1() * 5) / 2, ready = k => now >= fMgrAt[k] || fMgrAt[k] - now > 20000; // Uhr zurückgestellt -> nicht ewig sperren
-  if (f.pm === 1 && ready('pm')) { const k = fBottleneck(), n = fMaxBuy(k, spare);
-    if (n >= 1 && fBuyLine(k, n)) { fMgrAt.pm = now + 5000; fNote(`👷 Bolte: ${FLINES[k].short}-Linie +${n} → Stufe ${f.lines[k]}`); } }
-  if (f.werk === 1 && ready('werk')) { // nächstes Modell, sonst der günstigste Ausbau
-    const m = FMODELS[f.model + 1], k = Object.keys(FUPS).filter(k => f[k] < FUPS[k].max).sort((a, b) => FUPS[a].cost(f[a]) - FUPS[b].cost(f[b]))[0];
-    const mk = FMARKETS[f.exp + 1];
-    if (m && fModelCost(m) <= spare && f.stock < 1 && fBuyModel()) { fMgrAt.werk = now + 8000; fNote(`🧑‍💼 Yilmaz: Produktion auf ${m.name} umgestellt`); }
-    else if (mk && mk.cost <= spare && fBuyMarket()) { fMgrAt.werk = now + 8000; fNote(`🧑‍💼 Yilmaz: Export nach ${mk.flag} ${mk.name} eröffnet`); }
-    else if (k && FUPS[k].cost(f[k]) <= spare && fBuyUp(k)) { fMgrAt.werk = now + 8000; fNote(`🧑‍💼 Yilmaz: ${FUPS[k].name} Stufe ${f[k]}`); }
+  // Manager kaufen nur mit der Hälfte des freien Kapitals (Rücklage: Material für 5 Turbinen) -> Kapital wächst trotzdem weiter.
+  // Jeder hat eigene Ausbauten; was in ≤ 10 min Einnahmen erreichbar ist, wird angespart -> der Linienausbau frisst nicht alles weg
+  const free = f.money - fMat1() * 5, ready = k => now >= fMgrAt[k] || fMgrAt[k] - now > 20000; // Uhr zurückgestellt -> nicht ewig sperren
+  let reserve = 0;
+  for (const mk of ['werk', 'sales', 'pm']) {
+    if (f[mk] !== 1) continue;
+    const w = fMgrWish(mk, now); if (!w) continue;
+    if (ready(mk) && w.cost <= (free - reserve) / 2 && w.buy()) { fMgrAt[mk] = now + (mk === 'pm' ? 5000 : 8000); fNote(`${FMGR[mk].icon} ${FMGR[mk].who.split(' ').pop()}: ${w.note()}`); }
+    else if (w.cost * 2 <= fIncS(now) * 300) reserve += w.cost * 2; // nur sparen, was in ~5 min drin ist
   }
+  if (f.pm === 1 && ready('pm')) { const k = fBottleneck(), n = fMaxBuy(k, (free - Math.min(reserve, free / 2)) / 2); // Linien bekommen immer mindestens ein Viertel
+    if (n >= 1 && fBuyLine(k, n)) { fMgrAt.pm = now + 5000; fNote(`👷 Bolte: ${FLINES[k].short}-Linie +${n} → Stufe ${f.lines[k]}`); } }
 }
-const fabOk = f => fin(f, ['money', 'stock', 'sold', 'soldMW', 'earned', 'allEarned', 'boostUntil', 'boostAt', 'moralUntil', 'nextOrderAt', 'nextEvAt']) && lvlOk(f.exp, FMARKETS) && f.stock >= 0 && f.sold >= 0 && lvlOk(f.model, FMODELS)
+// Zuständigkeiten: Bolte = Produktion, Krämer = Vertrieb/Export, Yilmaz = Modelle und alles Übrige (ohne die anderen: alles)
+const FDOM = { pm: ['auto', 'lean', 'kantine', 'schicht', 'safety', 'boden', 'akademie'], sales: ['mkt', 'qk', 'svc', 'hafen', 'flotte'] };
+function fMgrWish(mk, now = Date.now()) {
+  const f = S.fab, mine = k => mk === 'werk' ? !Object.entries(FDOM).some(([o, ks]) => f[o] === 1 && ks.includes(k)) : FDOM[mk].includes(k);
+  const k = Object.keys(FUPS).filter(k => f[k] < FUPS[k].max && mine(k)).sort((a, b) => FUPS[a].cost(f[a]) - FUPS[b].cost(f[b]))[0];
+  const opts = [];
+  if (k) opts.push({ cost: Math.round(FUPS[k].cost(f[k])), buy: () => fBuyUp(k), note: () => `${FUPS[k].name} Stufe ${f[k]}` });
+  const mkt = FMARKETS[f.exp + 1];
+  if (mkt && (mk === 'sales' || (mk === 'werk' && f.sales !== 1))) opts.push({ cost: mkt.cost, buy: fBuyMarket, note: () => `Export nach ${mkt.flag} ${mkt.name} eröffnet` });
+  const m = FMODELS[f.model + 1];
+  if (m && mk === 'werk' && f.stock < 1) opts.unshift({ cost: fModelCost(m), buy: fBuyModel, note: () => `Produktion auf ${m.name} umgestellt`, first: true });
+  return opts.find(o => o.first && o.cost * 2 <= Math.max(f.money - fMat1() * 5, fIncS(now) * 600)) || opts.sort((a, b) => a.cost - b.cost)[0]; // neues Modell hat Vorrang, wenn bald bezahlbar
+}
+const fabOk = f => fin(f, ['money', 'stock', 'sold', 'soldMW', 'earned', 'allEarned', 'boostUntil', 'boostAt', 'moralUntil', 'festUntil', 'festAt', 'nextOrderAt', 'nextEvAt']) && lvlOk(f.exp, FMARKETS) && f.stock >= 0 && f.sold >= 0 && lvlOk(f.model, FMODELS)
   && Number.isInteger(f.pat) && f.pat >= 0 && Number.isInteger(f.resets) && f.resets >= 0
   && !!f.lines && Object.keys(FLINES).every(k => Number.isInteger(f.lines[k]) && f.lines[k] >= 1 && f.lines[k] <= 1e5)
   && fin(f.parts, ['blade', 'tower', 'nacelle']) && Object.keys(FUPS).every(k => lvlMax(f[k], FUPS[k].max)) && Object.keys(FMGR).every(k => [0, 1, 2].includes(f[k]))
@@ -675,7 +697,7 @@ const RIVALS = [
 ];
 const RIVAL_T = 1800;                                // Bürgerbeteiligung: 10 % der Erlöse an die Anwohner       // einmalige Upgrades (Stufe 0/1)               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
 const MGR = {
-  build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Speicher, Elektrolyseure (mit H₂-Händler), Solarfelder, Besucherzentren, Straßen/Kolkschutz, Imkerei/Muschelzucht, Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
+  build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Speicher, Elektrolyseure (mit H₂-Händler), Solarfelder, Besucherzentren, Straßen/Kolkschutz, Imkerei/Muschelzucht, Biogas/Wellenkraft, Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
   trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch in Paketen ab 100 kg, sobald der Preis über 3 €/kg liegt', cost: 30000 },
   jobs:  { name: '📋 Disponent', desc: 'Nimmt automatisch den leichtesten Lieferauftrag an', cost: 40000 },
   repair: { name: '🔧 Werkstattleiter', desc: 'Repariert Defekte sofort und wartet abgenutzte Turbinen im idealen Moment: bei Flaute, Vereisung oder billigem Strom, nie kurz vor einem Sturm. Ab 50 % Zustand sofort', cost: 60000 },
@@ -711,6 +733,8 @@ const VISIT_EPS   = [0, 0.5, 1.5, 4];                   // Eintritt/Führungen: 
 const INFRA_COST  = [20000, 80000, 300000];              // Land: Zufahrtsstraßen (Wartung +20 %/Stufe) · See: Kolkschutz (Verschleiß −15 %/Stufe)
 const FARM_COST   = [10000, 40000, 160000];              // Land: Blühwiesen & Imkerei · See: Muschelzucht
 const FARM_EPS    = [0, 0.4, 1, 2.5];                    // €/s je Turbine
+const XGEN_MW     = [0, 4, 12, 30, 80];                  // See: Wellenkraftwerk (folgt dem Wind) · Land: Biogasanlage (läuft nur zu teuren Stunden)
+const XGEN_COST   = [12000, 40000, 130000, 400000];
 // Gestaltung: Farben für Arbeitskleidung/Flotte, Hallenböden (Farbe, Fugen, Schachbrett?)
 const COLORS = [['🎨 Bunt gemischt', null], ['🟠 Orange', '#e8742c'], ['🔵 Blau', '#2f6fb3'], ['🟢 Grün', '#3b8f5a'], ['🔴 Rot', '#c0392b'], ['🟣 Lila', '#7d3cb3'], ['🩷 Pink', '#e05a9c'], ['⚫ Schwarz', '#2b2f36']];
 const FLOORS = [['⬛ Beton', '#273039'], ['🟦 Epoxid blau', '#1d3550'], ['🟩 Epoxid grün', '#1e4234'], ['🟫 Holzparkett', '#4d3626'], ['🏁 Schachbrett', '#262a2e', true], ['⬜ Hell', '#5d6670']];
@@ -836,13 +860,15 @@ const localHour = (id, now) => ((now / 1000 / HOUR_S + SITES[id].lon / 15) % 24 
 const prestigeGain = earned => Math.floor(Math.sqrt(earned / 1e6));
 const wakeLoss = (n, lvl) => Math.min(0.25, Math.max(0, n - 8) * 0.004) * (1 - 0.2 * lvl); // Parkeffekt: Turbinen nehmen sich gegenseitig Wind
 const seasonOf = (id, now) => SEASONS[(Math.floor(now / 1000 / SEASON_S) + (SITES[id].lat < 0 ? 2 : 0)) % 4];
+const silvester = (d = new Date()) => (d.getMonth() === 11 && d.getDate() === 31) || (d.getMonth() === 0 && d.getDate() === 1); // echtes Datum
+const xgRun = id => (flow[id]?.xg || 0) > 0;
 const sunF = (id, p, now) => Math.max(0, Math.sin((localHour(id, now) - 6) / 12 * Math.PI)) * seasonOf(id, now).sun * (['sturm', 'gewitter'].includes(p.event?.type) ? 0.3 : 1);
 
 // ===== Spielstand =====
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
-  nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false, pv: 0, visit: 0, infra: 0, farm: 0 });
-const fresh = (now = Date.now()) => ({ v: 25, custom: NEW_CUSTOM(), fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+  nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false, pv: 0, visit: 0, infra: 0, farm: 0, xgen: 0 });
+const fresh = (now = Date.now()) => ({ v: 26, custom: NEW_CUSTOM(), fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 let fabMigrated = false;
@@ -889,6 +915,8 @@ function migrate(s) {
   if (s?.v === 23) s = { ...s, v: 24, sites: Object.fromEntries(Object.entries(s.sites || {}).map(([id, p]) => [id, { pv: 0, visit: 0, ...p }])) }; // Solar, Besucherzentrum
   if (s?.v === 24) s = { ...s, v: 25, custom: NEW_CUSTOM(), fab: { lean: 0, kita: 0, boden: 0, ...s.fab },
     sites: Object.fromEntries(Object.entries(s.sites || {}).map(([id, p]) => [id, { infra: 0, farm: 0, ...p }])) }; // Straßen/Kolkschutz, Imkerei/Muscheln, Gestaltung
+  if (s?.v === 25) s = { ...s, v: 26, fab: { flotte: 0, akademie: 0, festUntil: 0, festAt: 0, ...s.fab },
+    sites: Object.fromEntries(Object.entries(s.sites || {}).map(([id, p]) => [id, { xgen: 0, ...p }])) }; // Lkw-Flotte, Ausbildung, Werksfest, Wellen/Biogas
   return s;
 }
 const customOk = c => !!c && typeof c === 'object' && typeof c.name === 'string' && c.name.length <= 24 && lvlOk(c.shirt, COLORS) && lvlOk(c.fleet, COLORS) && lvlOk(c.floor, FLOORS);
@@ -897,7 +925,7 @@ const lvlOk = (x, arr) => Number.isInteger(x) && x >= 0 && x < arr.length;
 const lvlMax = (x, n) => Number.isInteger(x) && x >= 0 && x <= n;
 const turbOk = t => fin(t, ['cond', 'q', 'qt']) && ['down', 'a', 'ins'].every(k => typeof t[k] === 'boolean');
 const parkOk = p => fin(p, ['wind', 'windTarget', 'nextTargetAt', 'nextEventAt', 'soc'])
-  && lvlOk(p.cable, CABLE_MW) && lvlMax(p.port, PORT_COST.length) && lvlMax(p.area, AREA_COST.length) && typeof p.citizen === 'boolean' && lvlOk(p.bat, BAT_MWH) && lvlOk(p.ely, ELY_MW) && lvlOk(p.pv, PV_MW) && lvlMax(p.visit, VISIT_COST.length) && lvlMax(p.infra, INFRA_COST.length) && lvlMax(p.farm, FARM_COST.length) && Number.isInteger(p.ships) && p.ships >= 1 && p.ships <= MAX_SHIPS
+  && lvlOk(p.cable, CABLE_MW) && lvlMax(p.port, PORT_COST.length) && lvlMax(p.area, AREA_COST.length) && typeof p.citizen === 'boolean' && lvlOk(p.bat, BAT_MWH) && lvlOk(p.ely, ELY_MW) && lvlOk(p.pv, PV_MW) && lvlMax(p.visit, VISIT_COST.length) && lvlMax(p.infra, INFRA_COST.length) && lvlMax(p.farm, FARM_COST.length) && lvlOk(p.xgen, XGEN_MW) && Number.isInteger(p.ships) && p.ships >= 1 && p.ships <= MAX_SHIPS
   && ['spec', 'stormHit', 'heat', 'heli'].every(k => typeof p[k] === 'boolean') && (p.nextKind === null || KINDS.includes(p.nextKind))
   && Array.isArray(p.turbines) && p.turbines.length >= 1 && p.turbines.every(turbOk)
   && (p.event === null || (!!p.event && Object.hasOwn(EVENTS, p.event.type) && Number.isFinite(p.event.until)));
@@ -907,7 +935,7 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITIES.includes(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 25 && customOk(s.custom) && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === 26 && customOk(s.custom) && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
   && (s.ppa === null || (fin(s.ppa, ['f', 'until']) && s.ppa.f > 0 && s.ppa.f < 2 && typeof s.ppa.name === 'string' && PPA_KINDS.some(k => k[0] === s.ppa.name))) && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
@@ -1114,6 +1142,8 @@ function stepPark(id, p, dt, now, quiet) {
     else if (Math.random() < breakRisk * (1.1 - t.cond / 100)) breakTurbine(id, i, 'Sturmschaden', quiet);
   });
   const pv = PV_MW[p.pv] * sunF(id, p, now); prod += pv; // Solar läuft über dasselbe Kabel, denselben Speicher
+  const dp0 = dayPrice(hour) * (['krise', 'hitze'].includes(p.event?.type) ? 1.5 : 1);
+  const xg = XGEN_MW[p.xgen] * (site.land ? (dp0 >= 1 && p.event?.type !== 'solar' ? 1 : 0) : Math.min(1, p.wind / 14)); prod += xg; // Biogas nur zur Preisspitze, Wellen folgen dem Wind
   // Energiefluss: Wasserstoff (wenn lohnender) -> Speicher laden (wenn billig) -> Netz (Kabel-Limit) -> Überschuss in Speicher/H2 -> abgeregelt
   const dp = p.event?.type === 'solar' ? -0.3 : dayPrice(localHour(id, now)) * (p.event?.type === 'krise' ? 2 : 1) * (p.event?.type === 'hitze' ? 1.5 : 1), sellP = ppaOn(now) ? S.ppa.f : dp;
   const landMul = (p.citizen ? 1 - CITIZEN_SHARE : 1) * (id === 'kast' && p.spec && hour >= 9 && hour < 17 ? 1.15 : 1) * (id === 'gansu' && p.spec ? 1.4 : 1) * (id === 'hokk' && p.spec ? 1.25 : 1);
@@ -1135,7 +1165,7 @@ function stepPark(id, p, dt, now, quiet) {
   const visEps = (VISIT_EPS[p.visit] * (p.event?.type === 'wal' ? 3 : p.event?.type === 'schafe' ? 1.5 : 1) + FARM_EPS[p.farm]) * p.turbines.length * bonus(), vis = visEps * dt; // Besucherzentrum: Eintritt unabhängig vom Wind
   S.money += gain + vis; S.earned += gain + vis; S.lifetime += gain + vis; S.stats.mwh += mwh;
   if (S.job) S.job.done += mwh;
-  flow[id] = { prod, pv, exp, excess, toH2, charge, discharge, eps: (exp + hydro) * gridVal / HOUR_S * bonus() + visEps, dp };
+  flow[id] = { prod, pv, xg, exp, excess, toH2, charge, discharge, eps: (exp + hydro) * gridVal / HOUR_S * bonus() + visEps, dp };
 }
 function makeOffer() {
   const cap = nameplate() * 0.35, dur = pickOne([120, 300, 600]);
@@ -1362,6 +1392,7 @@ $('upPv').addEventListener('click', act(() => buyLevel(P(), 'pv', PV_COST, SITES
 $('upVisit').addEventListener('click', act(() => buyLevel(P(), 'visit', VISIT_COST, SITES[S.view].build)));
 $('upInfra').addEventListener('click', act(() => buyLevel(P(), 'infra', INFRA_COST, SITES[S.view].build)));
 $('upFarm').addEventListener('click', act(() => buyLevel(P(), 'farm', FARM_COST, SITES[S.view].build)));
+$('upXgen').addEventListener('click', act(() => buyLevel(P(), 'xgen', XGEN_COST, SITES[S.view].build)));
 $('upShip').addEventListener('click', act(() => { if (P().ships < MAX_SHIPS && S.money >= shipCost()) { S.money -= shipCost(); P().ships++; ping(988); } }));
 $('upSpec').addEventListener('click', act(() => { const c = SITES[S.view].spec.cost; if (!P().spec && S.money >= c) { S.money -= c; P().spec = true; ping(1318); } }));
 $('upPort').addEventListener('click', act(() => buyLevel(P(), 'port', PORT_COST, SITES[S.view].build)));
@@ -1588,6 +1619,7 @@ function buildCandidates() {
     if (n >= 3) lvl(`☀️ Solarfeld ${site.name}`, p, 'pv', PV_COST, (PV_MW[p.pv + 1] - PV_MW[p.pv]) * 0.28 * v / 0.35 * (over > 0 ? 0.3 : 1), b); // ~28 % Auslastung übers Jahr
     if (n >= 5) lvl(`${site.land ? '🛣 Zufahrtsstraßen' : '🪨 Kolkschutz'} ${site.name}`, p, 'infra', INFRA_COST, n * mw * v * 0.03, b);
     if (n >= 5) lvl(`${site.land ? '🐝 Imkerei' : '🦪 Muschelzucht'} ${site.name}`, p, 'farm', FARM_COST, (FARM_EPS[p.farm + 1] - FARM_EPS[p.farm]) * n * bonus(), b);
+    if (n >= 3) lvl(`${site.land ? '🐄 Biogas' : '🌊 Wellenkraft'} ${site.name}`, p, 'xgen', XGEN_COST, (XGEN_MW[p.xgen + 1] - XGEN_MW[p.xgen]) * (site.land ? 0.45 * 1.3 : 0.5) * v / 0.35 * (over > 0 ? 0.3 : 1), b);
     if (n >= 5) lvl(`🎟 Besucherzentrum ${site.name}`, p, 'visit', VISIT_COST, (VISIT_EPS[p.visit + 1] - VISIT_EPS[p.visit]) * n * bonus(), b);
   }
   lvl('Generatoren', S, 'gen', GEN_COST, E * (GEN_MW[S.gen + 1] / GEN_MW[S.gen] - 1));
@@ -1668,6 +1700,7 @@ $('fabMode').addEventListener('click', act(e => {
   else if (what === 'neu') { const g = fPatGain(); if (g >= 1 && confirmTap(b, `⚠️ Fabrik, Kapital, Linien und Ausbauten werden zurückgesetzt – du erhältst ${g} 📜 Patent(e) = dauerhaft +${g * 10} % Verkaufspreis. Zum Bestätigen nochmal tippen.`)) {
     fNeugruendung(); toast(`🏗 Neues Werk gegründet! Jetzt ${S.fab.pat} Patente: +${S.fab.pat * 10} % Verkaufspreis`); confetti(); ping(1318); } }
   else if (what === 'up' && fBuyUp(k)) ping(988);
+  else if (what === 'fest' && fFest()) { confetti(); ping(1318); toast('🎉 Werksfest! 3 min +30 % Tempo'); fNote('🎉 Werksfest: Musik, Grill und gute Laune in der Halle'); fSay('mgr:chef', 'HEUTE WIRD GEFEIERT! … und gearbeitet!', 3000, 'yell'); }
   else if (what === 'model' && fBuyModel()) { ping(1318); confetti(); toast(`🚀 Produktion läuft jetzt auf ${fModel().name} (${fModel().mw} MW)`); }
   else if (what === 'repair') fRepair(false);
   else if (what === 'bonus') fPayBonus(false);
@@ -1879,6 +1912,7 @@ function renderBuild() {
   lvlButton($('upVisit'), '🎟 Besucherzentrum', p.visit, VISIT_COST, `${nfMax1.format(VISIT_EPS[p.visit + 1])} €/s Eintritt je Turbine – jetzt ${nf1.format(VISIT_EPS[p.visit + 1] * p.turbines.length * bonus())} €/s, egal ob Wind weht`, b);
   lvlButton($('upInfra'), site.land ? '🛣 Zufahrtsstraßen' : '🪨 Kolkschutz', p.infra, INFRA_COST, site.land ? `Servicewagen ${(p.infra + 1) * 20} % statt ${p.infra * 20} % schneller fertig` : `Steinschüttung ums Fundament: −${(p.infra + 1) * 15} % statt −${p.infra * 15} % Verschleiß`, b);
   lvlButton($('upFarm'), site.land ? '🐝 Blühwiesen & Imkerei' : '🦪 Muschelzucht', p.farm, FARM_COST, `${site.land ? 'Honig und Blumen zwischen den Turbinen' : 'Muscheln und Algen an den Fundamenten'}: ${nfMax1.format(FARM_EPS[p.farm + 1])} €/s je Turbine, egal ob Wind weht`, b);
+  lvlButton($('upXgen'), site.land ? '🐄 Biogasanlage' : '🌊 Wellenkraftwerk', p.xgen, XGEN_COST, site.land ? `${fmtNum(XGEN_MW[p.xgen + 1])} MW – springt nur an, wenn Strom teuer ist (Abendspitze, Krise, Hitze)` : `${fmtNum(XGEN_MW[p.xgen + 1])} MW – Wellen folgen dem Wind, liefern auch im Sturm`, b);
   lvlButton($('upTower'), '🗼 Höhere Türme', S.tower, TOWER_COST, `+${(S.tower + 1) * 4} % Wind auf Nabenhöhe (dafür früher Sturmabschaltung)`);
   lvlButton($('upWake'), '🌀 Wake-Steering', S.wake, WAKE_COST, `Parkeffekt nur noch ${pct(1 - 0.2 * (S.wake + 1))} statt ${pct(1 - 0.2 * S.wake)} – große Parks verlieren weniger`);
   lvlButton($('upCms'), '📈 Zustandsüberwachung', S.cms, CMS_COST, `${(S.cms + 1) * 25} % weniger zufällige Defekte`);
@@ -1969,6 +2003,10 @@ function renderFab() {
     : ev.type === 'streikt' ? `<b class="bad">${FEVENTS.streikt.label}</b> · noch ${Math.ceil((ev.until - now) / 1000)} s` : ev.type === 'stoer' ? `<b class="bad">🔥 Störung an der ${FLINES[ev.line].short}-Linie!</b> Die Linie steht still (behebt sich nach ${fmtClock((ev.until - now) / 1000)} min von selbst).
     <button data-f="repair" style="width:100%;margin-top:8px"${f.money < fRepairCost() ? ' disabled' : ''}>🔧 Techniker rufen (${fmtMoney(fRepairCost())})</button>`
     : `<b>${FEVENTS[ev.type].label}</b> · noch ${fmtClock((ev.until - now) / 1000)} min`);
+  { const fb = $('fFest'), c = fFestCost(now);
+    fb.textContent = now < f.festUntil ? `🎉 Werksfest läuft: +30 % Tempo noch ${Math.ceil((f.festUntil - now) / 1000)} s` : now < f.festAt ? `🎉 Nächstes Werksfest in ${fmtClock((f.festAt - now) / 1000)} min`
+      : `🎉 Werksfest feiern (${fmtMoney(c)}) – 3 min +30 % Tempo`;
+    fb.disabled = now < f.festAt || f.money < c; }
   const bt = $('fBoost');
   bt.textContent = fBoost(now) ? `⚡ Ansporn läuft: doppeltes Tempo noch ${Math.ceil((f.boostUntil - now) / 1000)} s` : now >= f.boostAt ? '📣 Ansporn: Chef brüllt alle an – 30 s doppeltes Tempo'
     : `📣 Ansporn wieder bereit in ${fmtClock((f.boostAt - now) / 1000)} min${f.pat >= 5 ? ' (automatisch)' : ''}`;
@@ -2040,7 +2078,7 @@ function renderHud() {
   if (sv && S.money >= S.saving.target && !savedMsg) { savedMsg = true; toast(`🐷 Sparziel ${fmtMoney(S.saving.target)} erreicht – das Geld bleibt reserviert, bis du es ausgibst oder den Sparmodus beendest`); ping(1318); }
   if (sv && S.money < S.saving.target * 0.9) savedMsg = false;
   $('gridinfo').textContent = `🔌 ${nf1.format(f.exp)}/${fmtNum(cableMW(id))} MW${f.excess > 0.05 ? ' ⚠ abgeregelt' : ''}`
-    + (BAT_MWH[p.bat] ? ` · 🔋 ${pct(p.soc / batCap(p))}` : '') + (f.toH2 > 0.05 ? ' · ⚗️' : '') + (f.pv > 0.05 ? ` · ☀️ ${nf1.format(f.pv)} MW` : '');
+    + (BAT_MWH[p.bat] ? ` · 🔋 ${pct(p.soc / batCap(p))}` : '') + (f.toH2 > 0.05 ? ' · ⚗️' : '') + (f.pv > 0.05 ? ` · ☀️ ${nf1.format(f.pv)} MW` : '') + (f.xg > 0.05 ? ` · ${site.land ? '🐄' : '🌊'} ${nf1.format(f.xg)} MW` : '');
   const ev = $('event');
   const soon = !p.event && ['sturm', 'flaute', 'eis', 'vogel'].includes(p.nextKind) && p.nextEventAt - now < (S.lidar ? 180000 : 90000); // LiDAR sieht weiter
   ev.hidden = !p.event && !soon;
@@ -2731,6 +2769,12 @@ function drawFab(dt, t) {
     if (!tr.wait || now > tr.wait) tr.x += dt * 55 * tr.dir; else if (tr.load === 'mat' && now > tr.wait - 300) tr.load = null;
     fTruck(c, tr.x, tr.y, tr.dir, tr.load); fab.hits.push({ x: tr.x, y: tr.y, r: 16, id: 'truck' });
   }
+  if (now < f.festUntil) { // Werksfest: bunte Spots wandern durch die Halle, Noten steigen auf
+    for (let i = 0; i < 5; i++) { const a = now / 900 + i * 1.3, lx = 150 + Math.cos(a) * 110, ly = 250 + Math.sin(a * 1.3) * 100, col = ['255,60,60', '60,160,255', '255,220,60', '160,80,255', '60,220,120'][i];
+      const g = c.createRadialGradient(lx, ly, 2, lx, ly, 34); g.addColorStop(0, `rgba(${col},.32)`); g.addColorStop(1, `rgba(${col},0)`); c.fillStyle = g; c.fillRect(lx - 34, ly - 34, 68, 68); }
+    c.font = '9px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (let i = 0; i < 4; i++) { const q = (now / 2200 + i / 4) % 1; c.globalAlpha = 1 - q; c.fillText(i % 2 ? '🎵' : '🎶', KANTINE.x + 20 + i * 15, 90 - q * 60); } c.globalAlpha = 1;
+  }
   if (fEv('kuchen')) { // Girlande im Flur, Kuchen in der Kantine
     for (let x = 4; x < VW - 4; x += 8) { c.fillStyle = ['#e74c3c', '#f1c40f', '#3498db', '#2ecc71'][(x / 8 | 0) % 4]; c.beginPath(); c.moveTo(x, 103 + Math.sin(x / 30) * 2); c.lineTo(x + 6, 103 + Math.sin((x + 6) / 30) * 2); c.lineTo(x + 3, 109 + Math.sin(x / 30) * 2); c.fill(); }
     c.font = '14px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🎂', KANTINE.x + KANTINE.w / 2, 30 + Math.sin(now / 400));
@@ -3129,6 +3173,20 @@ function draw(dt, t) {
       ctx.fillStyle = ['#e74c3c', '#f1c40f', '#9b59b6'][i % 3]; ctx.beginPath(); ctx.arc(fx + 4 * k, fy, 1.3 * k, 0, 7); ctx.fill(); }
     else { const bob = Math.sin(t / 400 + i) * 1 * k; ctx.fillStyle = rgb(mix([90, 50, 20], [240, 120, 40], lit)); ctx.beginPath(); ctx.arc(fx, fy - 2 * k + bob, 2 * k, 0, 7); ctx.fill();
       if (i % 3 === 2) { ctx.strokeStyle = rgb(mix([40, 40, 40], [200, 200, 200], lit), 0.6); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(fx - 18 * k, fy - 2 * k + bob); ctx.lineTo(fx, fy - 2 * k + bob); ctx.stroke(); } }
+  }
+  if (p.xgen) { const n = p.xgen;
+    if (land) for (let i = 0; i < Math.min(3, n); i++) { const bx = W * 0.06 + i * 22 * k, by = horizon + (front - horizon) * 0.55, r = (7 + n) * k * 0.6; // Biogas-Kuppeln
+      ctx.fillStyle = rgb(mix([30, 50, 30], [90, 140, 80], lit)); ctx.beginPath(); ctx.arc(bx, by, r, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = rgb(mix([40, 40, 40], [150, 150, 150], lit)); ctx.fillRect(bx - r, by, r * 2, 2 * k);
+      if (xgRun(id) && t % 2400 < 1600) { ctx.fillStyle = 'rgba(255,170,60,.9)'; ctx.beginPath(); ctx.arc(bx + r * 0.6, by - r - 2 * k, 1.3 * k, 0, 7); ctx.fill(); } }
+    else for (let j = 0; j < n; j++) { const sx = W * 0.08 + j * 30 * k, sy = horizon + (front - horizon) * 0.62; // Wellenkraftwerk: Glieder heben und senken sich
+      for (let i = 0; i < 5; i++) { const x = sx + i * 5 * k, yy = sy + Math.sin(t / 380 - i * 0.9 + j) * clamp01(p.wind / 10) * 2.2 * k;
+        ctx.fillStyle = rgb(mix([80, 70, 20], [236, 190, 40], lit)); ctx.beginPath(); ctx.ellipse(x, yy, 2.8 * k, 1.4 * k, 0, 0, 7); ctx.fill(); } }
+  }
+  if (night > 0.5 && silvester()) for (let i = 0; i < 4; i++) { // Silvester: Feuerwerk über dem Park
+    const q = (t / 1700 + i * 0.27) % 1, fx = W * (0.15 + ((i * 0.37 + Math.floor(t / 1700 + i * 0.27) * 0.61) % 0.7)), fy = horizon * (0.25 + 0.1 * (i % 3)), col = ['255,80,80', '255,220,80', '120,200,255', '200,120,255'][i];
+    if (q < 0.3) { ctx.fillStyle = 'rgba(255,240,200,.9)'; ctx.fillRect(fx, horizon - (horizon - fy) * q / 0.3, 1.5, 4); }
+    else { const r = (q - 0.3) * 60 * k; ctx.fillStyle = `rgba(${col},${Math.max(0, 1.3 - q)})`; for (let a = 0; a < 14; a++) ctx.fillRect(fx + Math.cos(a * 0.45) * r, fy + Math.sin(a * 0.45) * r + (q - 0.3) * 10, 2, 2); }
   }
   if (p.event?.type === 'wal') for (let i = 0; i < 3; i++) { // Wale: Rücken, Blas, ab und zu die Fluke
     const wx = ((t * 0.012 * (1 + i * 0.2) + i * W * 0.37) % (W + 80)) - 40, wy = horizon + (front - horizon) * (0.45 + 0.12 * i), ph = (t / 1000 + i * 2.3) % 7, s = k * (1 + 0.25 * i);
