@@ -1892,6 +1892,8 @@ const nfMax1 = new Intl.NumberFormat(LOC, { maximumFractionDigits: 1 });
 const nfC = new Intl.NumberFormat(LOC, { notation: 'compact', maximumFractionDigits: 2 });
 const fmtBig = x => Math.abs(x) >= 1e18 ? nfMax1.format(x / 1e18) + L(' Trill.', ' Qi') : Math.abs(x) >= 1e15 ? nfMax1.format(x / 1e15) + L(' Brd.', ' Qa') : nfC.format(x); // Intl kennt nur bis Bio.
 const fmtMoney = x => { const s = Math.abs(x) < 1e6 ? nf0.format(Math.floor(x)) : fmtBig(x); return LANG === 'en' ? (s[0] === '-' ? '-€' + s.slice(1) : '€' + s) : s + ' €'; };
+const nfC1 = new Intl.NumberFormat(LOC, { notation: 'compact', maximumFractionDigits: 1 });
+const fmtRate = x => Math.abs(x) < 1e4 ? nf1.format(x) : Math.abs(x) < 1e6 ? nf0.format(x) : Math.abs(x) < 1e15 ? nfC1.format(x) : fmtBig(x); // €/s kurz genug für die Kacheln oben
 const fmtNum = x => Math.abs(x) < 1e5 ? nfMax1.format(x) : Math.abs(x) < 1e6 ? nf0.format(x) : fmtBig(x);
 const fmtDuration = s => s < 3600 ? `${Math.round(s / 60)} min` : `${nf1.format(s / 3600)} h`;
 const esc = x => x.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -2229,11 +2231,11 @@ function renderHud() {
   $('title').textContent = L(`${site.flag} Windpark ${site.name}`, `${site.flag} Wind farm ${site.name}`);
   $('sound').textContent = S.sound ? '🔊' : '🔇';
   $('money').textContent = fmtMoney(S.money);
-  const inc = nf1.format(Object.keys(S.sites).reduce((s, k) => s + (flow[k]?.eps || 0), 0));
+  const inc = fmtRate(Object.keys(S.sites).reduce((s, k) => s + (flow[k]?.eps || 0), 0));
   $('income').textContent = L(inc + ' €/s', '€' + inc + '/s') + (now < wishUntil ? ` 🌠×2 ${Math.ceil((wishUntil - now) / 1000)} s` : '');
   $('power').textContent = nf1.format(f.prod) + ' MW';
-  const many = Object.keys(S.sites).length > 1, incH = nf1.format(f.eps || 0); // bei mehreren Parks: was dieser Park beiträgt
-  $('incHere').hidden = !many; if (many) $('incHere').textContent = L(`💶 ${incH} €/s hier`, `💶 €${incH}/s here`);
+  const many = Object.keys(S.sites).length > 1, incH = fmtRate(f.eps || 0); // bei mehreren Parks: was dieser Park beiträgt
+  $('incHere').hidden = !many; if (many) $('incHere').textContent = L(`💶 ${incH} €/s`, `💶 €${incH}/s`);
   $('windv').textContent = nf1.format(p.wind) + ' m/s';
   $('windstate').textContent = windLabel(p.wind);
   $('windfill').style.width = (100 - p.wind / 30 * 100) + '%';
