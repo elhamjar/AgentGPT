@@ -492,9 +492,17 @@ const PERKS = {
   lab:  { name: L('🧑‍🔬 Forschungsnetzwerk', '🧑‍🔬 Research network'), desc: L('Forschung und Megaprojekte 25 % schneller je Stufe', 'Research and megaprojects 25 % faster per level'), cost: [4, 10] },
   modul: { name: L('🏗 Modulbauweise', '🏗 Modular construction'), desc: L('Jede weitere Turbine in einem Park verteuert sich nur um 18 % / 16 % statt 20 %', 'Each additional turbine in a farm only costs 18 % / 16 % more instead of 20 %'), cost: [8, 20] },
   boerse: { name: L('📜 Börsenlizenz', '📜 Trading licence'), desc: L('Der Makler darf je Kauf dreimal so viel einsetzen (90 statt 30 min Einnahmen)', 'The broker may invest three times as much per purchase (90 instead of 30 min of income)'), cost: [6] },
+  eff:  { name: L('📈 Betriebsoptimierung', '📈 Operational excellence'), desc: L('+5 % Einnahmen je Stufe, für immer', '+5 % income per level, forever'), cost: [5, 12, 25] },
+  svc:  { name: L('🔧 Wartungs-Know-how', '🔧 Maintenance know-how'), desc: L('Wartung und Reparaturen 15 % günstiger je Stufe', 'Maintenance and repairs 15 % cheaper per level'), cost: [3, 8] },
+  start: { name: L('🌱 Starthilfe', '🌱 Head start'), desc: L('Nach dem Repowering stehen schon 3 / 6 Turbinen im ersten Park', 'After repowering, 3 / 6 turbines are already standing in your first farm'), cost: [3, 8] },
+  netz: { name: L('🔌 Netzvorrang', '🔌 Grid priority'), desc: L('Neue Parks starten mit Kabel bzw. Netzanschluss Stufe 1 / 2', 'New farms start with cable or grid connection level 1 / 2'), cost: [5, 12] },
+  vip:  { name: L('📦 Großkundenpflege', '📦 Key account management'), desc: L('Lieferaufträge zahlen 50 % mehr', 'Delivery contracts pay 50 % more'), cost: [4] },
+  treue: { name: L('🎁 Treuebonus', '🎁 Loyalty bonus'), desc: L('Der Tagesbonus ist dreimal so groß', 'The daily bonus is three times as large'), cost: [2] },
+  fabl: { name: L('🏭 Fabrik-Lizenzen', '🏭 Factory licences'), desc: L('+15 % Verkaufspreis in deiner Fabrik je Stufe', '+15 % sale price in your factory per level'), cost: [4, 10, 20] },
   gull: { name: L('🐟 Möwenfutter', '🐟 Gull food'), desc: L('Goldene Möwen kommen doppelt so oft und bringen dreimal so viel', 'Golden gulls appear twice as often and bring three times as much'), cost: [3] },
 };
 const START_CAP = [START_MONEY, 1e4, 1e5, 1e6];
+const startPark = (now, id) => ({ ...newPark(now, id), cable: perk('netz') }); // neu gebauter Park mit Know-how-Vorteilen
 const perk = id => S.perk[id] || 0;
 const resMin = id => RESEARCH[id].min * (1 - 0.25 * perk('lab'));
 const offCap = () => (24 + 12 * perk('away')) * 3600;
@@ -610,7 +618,7 @@ const fMat1 = (now = Date.now()) => Object.keys(FLINES).reduce((a, k) => a + fMa
 const fMsN = () => FMS.filter(m => S.fab.sold >= m).length;
 const demand = (now = Date.now()) => 1 + 0.15 * Math.sin(now / 240000 * 2 * Math.PI) + 0.05 * Math.sin(now / 57000 * 2 * Math.PI); // 80–120 %
 const fGreen = () => Math.min(0.5, greenMW() / 10000); // Grünstrom-Siegel: +1 % je 100 MW eigener Ökostrom-Leistung
-const fPriceMult = () => (1 + 0.1 * S.fab.mkt) * (1 + 0.05 * S.fab.qk) * (1 + 0.01 * S.prestige) * (1 + 0.1 * S.fab.pat) * 1.25 ** fMsN() * (1 + fGreen()) * (1 + 0.04 * S.fab.flotte);
+const fPriceMult = () => (1 + 0.1 * S.fab.mkt) * (1 + 0.05 * S.fab.qk) * (1 + 0.01 * S.prestige) * (1 + 0.1 * S.fab.pat) * 1.25 ** fMsN() * (1 + fGreen()) * (1 + 0.04 * S.fab.flotte) * (1 + 0.15 * perk('fabl'));
 const fBestMkt = (now = Date.now()) => FMARKETS.slice(0, S.fab.exp + 1).reduce((b, m, i) => mDemand(i, now) * m.f > mDemand(b, now) * FMARKETS[b].f ? i : b, 0);
 const fMktVal = (now = Date.now()) => { const i = fBestMkt(now); return mDemand(i, now) * FMARKETS[i].f; };
 const fPrice = (now = Date.now()) => fBase() * fPriceMult() * fMktVal(now) * (fEv('vip', now) ? 1.25 : 1);
@@ -1117,7 +1125,7 @@ const hasSpec = id => !!S.sites[id]?.spec;
 const parkPF = (id, v) => powerFactor(v, rated() - (id === 'gujarat' && hasSpec(id) ? 1 : 0),
   id === 'gujarat' && hasSpec(id) ? 2 : CUT_IN, id === 'taiwan' && hasSpec(id) ? 30.01 : cutOut());
 const cutOut = () => res('storm') ? 28 : CUT_OUT;
-const maintMul = id => SITES[id].maint * (id === 'patag' && hasSpec(id) ? 0.6 : 1) * (res('recycle') ? 0.8 : 1);
+const maintMul = id => SITES[id].maint * (id === 'patag' && hasSpec(id) ? 0.6 : 1) * (res('recycle') ? 0.8 : 1) * (1 - 0.15 * perk('svc'));
 const wearMul = id => SITES[id].wear * (SITES[id].land ? 1 : 1 - 0.15 * (S.sites[id]?.infra || 0)) * (id === 'westkap' && hasSpec(id) ? 0.7 : 1) * (id === 'tarfaya' && hasSpec(id) ? 0.6 : 1) * (1 - 0.2 * S.lep) * (res('sat') ? 0.7 : 1);
 const cableCap = (id, lvl = S.sites[id].cable) => CABLE_MW[lvl] * (id === 'bass' && hasSpec(id) ? 1.5 : 1) * (id === 'texas' && hasSpec(id) ? 2 : 1) * (res('grid') ? 1.25 : 1) * (res('island') ? 1.5 : 1);
 const cableMW = id => cableCap(id) * (S.sites[id].event?.type === 'kabel' ? 0.3 : 1);
@@ -1128,7 +1136,7 @@ const running = () => allTurbines().some(t => !t.down && !t.a);
 const emergency = () => !running() && !allTurbines().some(t => t.q > 0);
 const achCount = () => ACH.filter(a => S.ach[a.id]).length;
 const bonus = () => (1 + ACH_BONUS * achCount() + RUN_BONUS * runCount() + CHAL_BONUS * chalCount()) * (1 + PRESTIGE_BONUS * S.prestige) * (res('world') ? 1.25 : 1)
-  * (1 + DEEP_BONUS * S.deep) * (Date.now() < wishUntil ? 2 : 1);
+  * (1 + DEEP_BONUS * S.deep) * (1 + 0.05 * perk('eff')) * (Date.now() < wishUntil ? 2 : 1);
 let wishUntil = 0; // Sternschnuppe: doppelte Einnahmen bis dahin (nur im Speicher)
 const towerMul = () => 1 + 0.04 * S.tower;
 const hubWind = p => p.wind * towerMul();
@@ -1276,7 +1284,7 @@ function stepPark(id, p, dt, now, quiet) {
 function makeOffer() {
   const cap = nameplate() * 0.35, dur = pickOne([120, 300, 600]);
   const need = Math.max(1, Math.round(cap * dur / HOUR_S * rand(0.6, 1)));
-  return { city: pickOne(CITIES), need, dur, reward: Math.round(need * EUR_PER_MWH * 0.6) };
+  return { city: pickOne(CITIES), need, dur, reward: Math.round(need * EUR_PER_MWH * 0.6 * (perk('vip') ? 1.5 : 1)) };
 }
 function step(dt, now, quiet) {
   for (const [id, p] of Object.entries(S.sites)) stepPark(id, p, dt, now, quiet);
@@ -1452,7 +1460,7 @@ function siteAction(id) {
   if (S.sites[id]) { S.view = id; showTab('park'); return; }
   if (S.money < SITES[id].unlock) return;
   S.money -= SITES[id].unlock;
-  S.sites[id] = newPark(Date.now(), id);
+  S.sites[id] = startPark(Date.now(), id);
   S.view = id; showTab('park');
   toast(L(`${SITES[id].flag} Windpark ${SITES[id].name} eröffnet!`, `${SITES[id].flag} Wind farm ${SITES[id].name} opened!`)); ping(1318);
 }
@@ -1472,6 +1480,7 @@ function prestigeNow(chal, quiet) {
   const keep = { tut: S.tut, prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin, custom: S.custom, chalDone: S.chalDone, deep: S.deep, chal,
     kh: S.kh + g, perk: S.perk, autoOn: S.autoOn, advent: S.advent, fab: S.fab, money: START_CAP[perk('cap')], mgr: perk('akad') && chal !== 'solo' ? S.mgr : MGR0() };
   S = { ...fresh(), ...keep }; sel = S.view;
+  S.sites[S.view] = startPark(Date.now(), S.view); for (let i = 0; i < 3 * perk('start'); i++) S.sites[S.view].turbines.push(newTurbine());
   S.quests.list.forEach((x, i) => { x.base = QUESTS[x.k].get() - prog[i]; }); // Fortschritt der Tagesaufgaben bleibt
   const msg = L(`♻️ Repowering abgeschlossen: +${g} Punkte, jetzt +${Math.round(S.prestige * PRESTIGE_BONUS * 100)} % Einnahmen · +${g} ⭐ Know-how${chal ? ` · Herausforderung: ${CHAL[chal].name}` : ''}`, `♻️ Repowering complete: +${g} points, now +${Math.round(S.prestige * PRESTIGE_BONUS * 100)} % income · +${g} ⭐ know-how${chal ? ` · Challenge: ${CHAL[chal].name}` : ''}`);
   if (quiet) logMsg(msg); else toast(msg);
@@ -1609,7 +1618,7 @@ function checkDaily() {
   if (S.quests.d !== d) S.quests = { d, list: makeQuests() };
   if (S.daily.d === d) return;
   S.daily.streak = S.daily.d === d - 1 ? S.daily.streak + 1 : 1; S.daily.d = d;
-  const g = Math.round(Math.max(1000, typicalEps() * 120) * Math.min(S.daily.streak, 7));
+  const g = Math.round(Math.max(1000, typicalEps() * 120) * Math.min(S.daily.streak, 7) * (perk('treue') ? 3 : 1));
   S.money += g;
   toast(L(`🎁 Tagesbonus (Tag ${S.daily.streak} in Folge): +${fmtMoney(g)}`, `🎁 Daily bonus (day ${S.daily.streak} in a row): +${fmtMoney(g)}`)); ping(1318);
 }
@@ -1706,7 +1715,7 @@ function runManagers(now, quiet) {
 function expandCands(now) {
   const out = [], add = (cost, name, buy) => out.push({ cost, name, buy });
   const next = Object.keys(SITES).filter(id => !S.sites[id]).sort((a, b) => SITES[a].unlock - SITES[b].unlock)[0];
-  if (next) add(SITES[next].unlock, `${SITES[next].flag} ${SITES[next].name}`, () => { S.sites[next] = newPark(now, next); });
+  if (next) add(SITES[next].unlock, `${SITES[next].flag} ${SITES[next].name}`, () => { S.sites[next] = startPark(now, next); });
   for (const [id, p] of Object.entries(S.sites)) {
     const site = SITES[id], n = p.turbines.length;
     if (n >= 10 && !p.spec) add(site.spec.cost, `⭐ ${site.spec.name}`, () => { p.spec = true; });
