@@ -527,8 +527,8 @@ const fBuf = k => FLINES[k].per * 3 * (S.fab.lager + 1); // kleine Teile-Puffer:
 const fUpCost = (k, n = 1) => Math.round(FLINES[k].cost * FGROW ** (S.fab.lines[k] - 1) * (FGROW ** n - 1) / (FGROW - 1)); // n Stufen auf einmal
 const fMaxBuy = (k, money) => Math.max(0, Math.floor(Math.log(Math.max(0, money) * (FGROW - 1) / (FLINES[k].cost * FGROW ** (S.fab.lines[k] - 1)) + 1) / Math.log(FGROW)));
 const fBase = () => fModel().mw * 1e6;
-const fMat = k => fBase() * FLINES[k].share * (1 - 0.04 * S.fab.buy) * (fEv('stahl') ? 1.4 : 1) * (fEv('billig') ? 0.7 : 1);
-const fMat1 = () => Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k].per, 0); // Material je Turbine
+const fMat = (k, now = Date.now()) => fBase() * FLINES[k].share * (1 - 0.04 * S.fab.buy) * (fEv('stahl', now) ? 1.4 : 1) * (fEv('billig', now) ? 0.7 : 1);
+const fMat1 = (now = Date.now()) => Object.keys(FLINES).reduce((a, k) => a + fMat(k, now) * FLINES[k].per, 0); // Material je Turbine
 const fMsN = () => FMS.filter(m => S.fab.sold >= m).length;
 const demand = (now = Date.now()) => 1 + 0.15 * Math.sin(now / 240000 * 2 * Math.PI) + 0.05 * Math.sin(now / 57000 * 2 * Math.PI); // 80–120 %
 const fGreen = () => Math.min(0.5, greenMW() / 10000); // Grünstrom-Siegel: +1 % je 100 MW eigener Ökostrom-Leistung
@@ -544,7 +544,7 @@ const fWages = () => fStaff() * FAB_WAGE * (1 - 0.1 * S.fab.auto);
 const fModelCost = m => Math.round(m.cost * (1 - 0.08 * S.fab.rnd));
 const fabRabatt = () => Math.min(0.25, Math.floor(S.fab.sold / 50) * 0.01); // Windpark: −1 % Turbinenpreis je 50 verkaufte, max. −25 %
 const fTurbRate = () => Math.min(...Object.keys(FLINES).map(fLineRate));
-const fIncS = now => fTurbRate() * Math.max(0, fPrice(now) * fSaleF() - fMat1()) + fBaseInc() + fSvc(); // Einnahmen je Sekunde (Schätzung)
+const fIncS = now => fTurbRate() * Math.max(0, fPrice(now) * fSaleF() - fMat1(now)) + fBaseInc() + fSvc(); // Einnahmen je Sekunde (Schätzung)
 const fBottleneck = () => Object.keys(FLINES).reduce((a, k) => fLineRate(k) < fLineRate(a) ? k : a);
 const fRepairCost = () => Math.round(fUpCost(S.fab.ev.line) * 0.05);
 const fPatGain = () => Math.max(0, Math.floor(Math.cbrt(S.fab.allEarned / 1e9) + 1e-9) - S.fab.pat); // 1 Mrd. gesamt = 1 Patent, 1 Bio. = 10, 1.000 Bio. = 100 (Kubikwurzel bremst die Spirale)
@@ -567,9 +567,9 @@ function fDeliver(quiet) {
   const msg = `📦 Großauftrag geliefert: ${o.need} Turbinen für ${fmtMoney(o.reward)}`;
   fNote(msg); if (quiet) logMsg(msg); else { toast(msg); ping(1046); confetti(); }
 }
-function fRepair(quiet) {
+function fRepair(quiet, now = Date.now()) { // now: beim Offline-Nachholen liegt die Zeit in der Vergangenheit
   const f = S.fab;
-  if (!fEv('stoer') || f.money < fRepairCost()) return false;
+  if (!fEv('stoer', now) || f.money < fRepairCost()) return false;
   f.money -= fRepairCost(); fNote(`🔧 ${FLINES[f.ev.line].short}-Linie repariert`); f.ev = null;
   if (!quiet) ping(988);
   return true;
@@ -596,7 +596,7 @@ function fNeugruendung() { // Prestige der Fabrik: alles neu, dafür Patente (da
   if (pat >= 10) n.model = 1;
   if (pat >= 25) for (const k of Object.keys(FLINES)) n.lines[k] = 10;
   if (pat >= 50) { n.model = 2; n.lager = 5; }
-  S.fab = n; fMgrAt.pm = fMgrAt.werk = 0;
+  S.fab = n; fMgrAt.pm = fMgrAt.werk = fMgrAt.sales = 0;
   return gain;
 }
 function stepFab(dt, now, quiet) { // in Unterschritte teilen, damit das Lager zwischen Montage und Verkauf nicht überläuft (lange Offline-Schritte)
@@ -609,8 +609,8 @@ function fabTick(dt, now, quiet) {
   const ra = fRate('asm', now), want = Math.max(0, Math.min(ra * dt, fCap() - f.stock)); // was die Montage in diesem Schritt verbauen kann
   const lo = Math.min(...['blade', 'tower', 'nacelle'].map(j => f.parts[j] / FLINES[j].per)); // knappstes Teil in Turbinen-Sätzen
   for (const k of ['blade', 'tower', 'nacelle']) { // Material wird beim Fertigen bezahlt; voller Puffer -> Linie wartet; max. 1 Satz Vorsprung, sonst kauft eine Linie das Geld weg
-    const n = Math.min(fRate(k, now) * dt, Math.max(0, Math.min(fBuf(k), (lo + 1) * FLINES[k].per) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / fMat(k));
-    f.money -= n * fMat(k); f.parts[k] += n; if (n > 0) fWorkAt[k] = now;
+    const n = Math.min(fRate(k, now) * dt, Math.max(0, Math.min(fBuf(k), (lo + 1) * FLINES[k].per) + want * FLINES[k].per - f.parts[k]), Math.max(0, f.money) / fMat(k, now));
+    f.money -= n * fMat(k, now); f.parts[k] += n; if (n > 0) fWorkAt[k] = now;
   }
   const a = Math.max(0, Math.min(ra * dt, f.parts.blade / 3, f.parts.tower, f.parts.nacelle, fCap() - f.stock));
   f.parts.blade -= 3 * a; f.parts.tower -= a; f.parts.nacelle -= a; f.stock += a; if (a > 0) fWorkAt.asm = now;
@@ -632,20 +632,20 @@ function fabTick(dt, now, quiet) {
     if (type === 'messe') { f.nextOrderAt = now; fNote('🎪 Messeauftritt: ein Großkunde will sofort bestellen!'); type = null; } // Sofort-Ereignisse ohne Dauer
     else if (type === 'tuev') {
       if (f.safety >= 3) { const g = Math.max(1000, fIncS(now) * 120); fEarn(g); fNote(`🕵️ TÜV-Prüfung bestanden – das Prüfsiegel bringt +${fmtMoney(g)}`); type = null; }
-      else { type = 'stoer'; fNote('🕵️ TÜV findet Mängel und legt eine Linie still (Sicherheitstraining ab Stufe 3 hilft)'); }
+      else { type = 'stoer'; fNote('🕵️ TÜV findet Mängel und legt eine Linie still (Instandhaltung ab Stufe 3 hilft)'); }
     } else if (type === 'strom' && f.solar > 0) { fNote('⚡ Stromausfall im Gewerbegebiet – dein Solardach hält die Halle am Laufen!'); type = null; }
     if (type) { f.ev = { type, until: now + FEVENTS[type].dur * 1000, line: type === 'stoer' ? pickOne(Object.keys(FLINES)) : null };
       fNote(type === 'stoer' ? `🔥 Störung an der ${FLINES[f.ev.line].short}-Linie!` : FEVENTS[type].label); }
     f.nextEvAt = now + (type ? FEVENTS[type].dur * 1000 : 0) + rand(90, 200) * 1000; // Pause zählt erst ab Ende des Ereignisses
   }
-  if (f.werk === 1 && fEv('stoer', now)) fRepair(true);
+  if (f.werk === 1 && fEv('stoer', now)) fRepair(true, now);
   if (f.werk === 1 && fEv('streik', now)) fPayBonus(true, now); // Werksleiterin verhandelt
   // Fertige Turbinen gehen sofort an den Markt; für einen offenen Großauftrag wird zurückgelegt
   if (f.sales === 1) fDeliver(quiet);
   fSell(true, f.order ? Math.min(f.order.need, fCap()) : 0, now);
   // Manager kaufen nur mit der Hälfte des freien Kapitals (Rücklage: Material für 5 Turbinen) -> Kapital wächst trotzdem weiter.
   // Jeder hat eigene Ausbauten; was in ≤ 10 min Einnahmen erreichbar ist, wird angespart -> der Linienausbau frisst nicht alles weg
-  const free = f.money - fMat1() * 5, ready = k => now >= fMgrAt[k] || fMgrAt[k] - now > 20000; // Uhr zurückgestellt -> nicht ewig sperren
+  const free = f.money - fMat1(now) * 5, ready = k => now >= fMgrAt[k] || fMgrAt[k] - now > 20000; // Uhr zurückgestellt -> nicht ewig sperren
   let reserve = 0;
   for (const mk of ['werk', 'sales', 'pm']) {
     if (f[mk] !== 1) continue;
@@ -667,7 +667,7 @@ function fMgrWish(mk, now = Date.now()) {
   if (mkt && (mk === 'sales' || (mk === 'werk' && f.sales !== 1))) opts.push({ cost: mkt.cost, buy: fBuyMarket, note: () => `Export nach ${mkt.flag} ${mkt.name} eröffnet` });
   const m = FMODELS[f.model + 1];
   if (m && mk === 'werk' && f.stock < 1) opts.unshift({ cost: fModelCost(m), buy: fBuyModel, note: () => `Produktion auf ${m.name} umgestellt`, first: true });
-  return opts.find(o => o.first && o.cost * 2 <= Math.max(f.money - fMat1() * 5, fIncS(now) * 600)) || opts.sort((a, b) => a.cost - b.cost)[0]; // neues Modell hat Vorrang, wenn bald bezahlbar
+  return opts.find(o => o.first && o.cost * 2 <= Math.max(f.money - fMat1(now) * 5, fIncS(now) * 600)) || opts.sort((a, b) => a.cost - b.cost)[0]; // neues Modell hat Vorrang, wenn bald bezahlbar
 }
 const fabOk = f => fin(f, ['money', 'stock', 'sold', 'soldMW', 'earned', 'allEarned', 'boostUntil', 'boostAt', 'moralUntil', 'festUntil', 'festAt', 'nextOrderAt', 'nextEvAt']) && lvlOk(f.exp, FMARKETS) && f.stock >= 0 && f.sold >= 0 && lvlOk(f.model, FMODELS)
   && Number.isInteger(f.pat) && f.pat >= 0 && Number.isInteger(f.resets) && f.resets >= 0
@@ -695,11 +695,11 @@ const RIVALS = [
   { name: '🇹🇼 Typhoon Wind Co.',    base: 1e6, e: 1.85, desc: 'Junges Offshore-Startup' },
   { name: '🇩🇪 Küstenkraft GmbH',    base: 2e5, e: 1.9,  desc: 'Regionaler Betreiber an der Nordsee' },
 ];
-const RIVAL_T = 1800;                                // Bürgerbeteiligung: 10 % der Erlöse an die Anwohner       // einmalige Upgrades (Stufe 0/1)               // Handelssoftware: +4 % Erlös je Stufe, Speicher handelt geschickter
+const RIVAL_T = 1800; // Zeitmaßstab (s Spielzeit) für das Wachstum der Konkurrenz
 const MGR = {
   build: { name: '👷 Bauleiter', desc: 'Kauft, was sich am meisten lohnt: Turbinen, Seekabel (sobald es bremst – dann keine Turbinen mehr dort), Speicher, Elektrolyseure (mit H₂-Händler), Solarfelder, Besucherzentren, Straßen/Kolkschutz, Imkerei/Muschelzucht, Biogas/Wellenkraft, Schiffe, Häfen und Upgrades. Behält 50 % Reserve', cost: 50000 },
   trade: { name: '💼 H₂-Händler', desc: 'Verkauft Wasserstoff automatisch in Paketen ab 100 kg, sobald der Preis über 3 €/kg liegt', cost: 30000 },
-  jobs:  { name: '📋 Disponent', desc: 'Nimmt automatisch den leichtesten Lieferauftrag an', cost: 40000 },
+  jobs:  { name: '📋 Sachbearbeiter', desc: 'Nimmt automatisch den kleinsten Lieferauftrag an, den deine Parks schaffen können (der Disponent hat Vorrang)', cost: 40000 },
   repair: { name: '🔧 Werkstattleiter', desc: 'Repariert Defekte sofort und wartet abgenutzte Turbinen im idealen Moment: bei Flaute, Vereisung oder billigem Strom, nie kurz vor einem Sturm. Ab 50 % Zustand sofort', cost: 60000 },
   expand: { name: '🌍 Expansionsleiter', desc: 'Eröffnet neue Standorte (günstigster zuerst) und kauft Standort-Spezialisierungen, Blattheizung und Hubschrauber, sobald ein Park 10 bzw. 20 Turbinen hat. Behält 50 % Reserve', cost: 100000 },
   cfo: { name: '🏦 Finanzchef', desc: 'Tilgt Kredite automatisch mit allem freien Geld über einem Polster von etwa 2 Minuten Einnahmen (mind. 5.000 €)', cost: 20000 },
@@ -1554,6 +1554,11 @@ function runManagers(now, quiet) {
   }
   const free = () => spendable() - reserve;
   if (S.mgr.dispo === 1) runDispo(now, quiet);
+  if (S.mgr.jobs === 1 && !S.job && S.offers.length) { // kleinster Auftrag, ohne Sicherheitsmarge des Disponenten
+    const i = S.offers.reduce((b, o, j) => o.need < S.offers[b].need ? j : b, 0), o = S.offers[i];
+    if (o.need <= expectMWh(o.dur)) { acceptOffer(i, now);
+    if (!quiet) logMsg(`📋 Sachbearbeiter nimmt Auftrag ${o.city} an: ${fmtNum(o.need)} MWh für ${fmtMoney(o.reward)}`); }
+  }
   if (S.mgr.trade === 1 && S.h2Price >= 3 && S.h2 >= 100) { // in Paketen, sonst ein Verkauf (und eine Meldung) pro Bild
     const kg = Math.floor(S.h2), price = S.h2Price;
     sellH2(true);
