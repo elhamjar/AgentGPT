@@ -1965,7 +1965,8 @@ function renderBuild() {
   $('contract').disabled = !S.contract && S.money < CONTRACT_COST;
 }
 function renderGoals() {
-  setHtml($('cloudInfo'), `☁️ <b>Cloud-Speicher:</b> ${cloud.state}${cloud.ok ? ` · zuletzt gesichert ${new Date(cloud.ok).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`);
+  setHtml($('cloudInfo'), !window.claude?.use ? '💾 <b>Spielstand:</b> wird automatisch in diesem Browser gespeichert. Für ein Backup oder zum Gerätewechsel unten „Exportieren“ nutzen.' // eigenständige Version (z. B. GitHub Pages)
+    : `☁️ <b>Cloud-Speicher:</b> ${cloud.state}${cloud.ok ? ` · zuletzt gesichert ${new Date(cloud.ok).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`);
   const now = Date.now();
   if (S.job) {
     const j = S.job;
