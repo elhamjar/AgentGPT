@@ -178,6 +178,7 @@
     <button id="upRotor" class="up"></button>
     <button id="upGen" class="up"></button>
     <button id="upTower" class="up"></button>
+    <button id="upTune" class="up"></button>
     <button id="upWake" class="up"></button>
     <button id="upSerr" class="up"></button>
     <button id="upCms" class="up"></button>
@@ -532,8 +533,10 @@ const PERKS = {
   vip:  { name: L('📦 Großkundenpflege', '📦 Key account management'), desc: L('Lieferaufträge zahlen 50 % mehr', 'Delivery contracts pay 50 % more'), cost: [4] },
   treue: { name: L('🎁 Treuebonus', '🎁 Loyalty bonus'), desc: L('Der Tagesbonus ist dreimal so groß', 'The daily bonus is three times as large'), cost: [2] },
   fabl: { name: L('🏭 Fabrik-Lizenzen', '🏭 Factory licences'), desc: L('+15 % Verkaufspreis in deiner Fabrik je Stufe', '+15 % sale price in your factory per level'), cost: [4, 10, 20] },
+  grow: { name: L('🌐 Konzernwachstum', '🌐 Corporate growth'), desc: L('Endlos: +3 % Einnahmen je Stufe', 'Endless: +3 % income per level'), cost: Array.from({ length: 300 }, (_, i) => Math.round(10 * 1.35 ** i)) },
   gull: { name: L('🐟 Möwenfutter', '🐟 Gull food'), desc: L('Goldene Möwen kommen doppelt so oft und bringen dreimal so viel', 'Golden gulls appear twice as often and bring three times as much'), cost: [3] },
 };
+const tuneCost = () => Math.round(1e6 * 3 ** S.tune); // endloser Geld-Abfluss: jede Stufe dreimal so teuer
 const START_CAP = [START_MONEY, 1e4, 1e5, 1e6];
 const startPark = (now, id) => ({ ...newPark(now, id), cable: perk('netz') }); // neu gebauter Park mit Know-how-Vorteilen
 const perk = id => S.perk[id] || 0;
@@ -1012,7 +1015,7 @@ const sunF = (id, p, now) => Math.max(0, Math.sin((localHour(id, now) - 6) / 12 
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false, pv: 0, visit: 0, infra: 0, farm: 0, xgen: 0 });
-const fresh = (now = Date.now()) => ({ v: 28, custom: NEW_CUSTOM(), fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 29, tune: 0, custom: NEW_CUSTOM(), fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 let fabMigrated = false;
@@ -1063,6 +1066,7 @@ function migrate(s) {
     sites: Object.fromEntries(Object.entries(s.sites || {}).map(([id, p]) => [id, { xgen: 0, ...p }])) }; // Lkw-Flotte, Ausbildung, Werksfest, Wellen/Biogas
   if (s?.v === 26) s = { ...s, v: 27, fab: { ...s.fab, open: true, tut: FTUT.length } }; // bestehende Fabriken laufen weiter, ohne Tutorial
   if (s?.v === 27) s = { ...s, v: 28, tut: s.tut >= 4 ? TUT.length : 0 }; // neues, längeres Tutorial: wer das alte durch hat, ist fertig
+  if (s?.v === 28) s = { ...s, v: 29, tune: 0 }; // endloses Feintuning
   return s;
 }
 const customOk = c => !!c && typeof c === 'object' && typeof c.name === 'string' && c.name.length <= 24 && lvlOk(c.shirt, COLORS) && lvlOk(c.fleet, COLORS) && lvlOk(c.floor, FLOORS);
@@ -1081,7 +1085,7 @@ const researchOk = r => !!r && typeof r === 'object' && !!r.done && typeof r.don
 const questsOk = q => fin(q, ['d']) && Array.isArray(q.list) && q.list.length <= 3
   && q.list.every(x => fin(x, ['base', 'need', 'reward']) && Object.hasOwn(QUESTS, x.k) && typeof x.claimed === 'boolean');
 const offerOk = o => fin(o, ['need', 'dur', 'reward']) && CITY_OK.has(o.city); // Stadt landet im HTML -> nur bekannte Namen
-const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === fresh().v && customOk(s.custom) && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean'
+const valid = s => fin(s, ['money', 'earned', 'lifetime', 'last', 'prestige', 'h2', 'h2Price', 'nextOffersAt', 'debt', 'stockAt']) && s.v === fresh().v && customOk(s.custom) && fabOk(s.fab) && fin(s.advent, ['y']) && Array.isArray(s.advent.open) && s.advent.open.length <= 24 && s.advent.open.every(n => Number.isInteger(n) && n >= 1 && n <= 24) && fin(s, ['kh']) && s.kh >= 0 && !!s.perk && typeof s.perk === 'object' && Object.entries(s.perk).every(([k, v]) => Object.hasOwn(PERKS, k) && lvlMax(v, PERKS[k].cost.length)) && typeof s.autoOn === 'boolean' && Number.isInteger(s.tune) && s.tune >= 0
   && (s.ppa === null || (fin(s.ppa, ['f', 'until']) && s.ppa.f > 0 && s.ppa.f < 2 && typeof s.ppa.name === 'string' && ['🖥 Rechenzentrum', '🖥 Data centre', '🏭 Aluminiumhütte', '🏭 Aluminium smelter', '🚆 Bahnstrom', '🚆 Railway power'].includes(s.ppa.name))) && (s.chal === null || Object.hasOwn(CHAL, s.chal)) && !!s.chalDone && typeof s.chalDone === 'object' && Object.entries(s.chalDone).every(([k, v]) => Object.hasOwn(CHAL, k) && v === true) && lvlMax(s.deep, 500) && !!s.run && typeof s.run === 'object' && Object.entries(s.run).every(([k, v]) => RUN.some(a => a.id === k) && v === true) && lvlMax(s.blitz, 1) && Object.hasOwn(SKINS, s.skin) && researchOk(s.research) && questsOk(s.quests) && lvlMax(s.serr, SERR_COST.length) && fin(s.saving, ['target']) && s.saving.target >= 0 && typeof s.saving.on === 'boolean' && fin(s.daily, ['d', 'streak']) && fin(s.rec, ['eps', 'turb']) && lvlMax(s.lidar, 1) && lvlMax(s.radar, 1)
   && !!s.stocks && typeof s.stocks === 'object' && Object.keys(STOCKS).every(k => { const x = s.stocks[k];
     return fin(x, ['p', 'n', 'cost']) && x.p > 0 && Number.isInteger(x.n) && x.n >= 0 && x.cost >= 0 && Array.isArray(x.h) && x.h.length <= 40 && x.h.every(Number.isFinite); })
@@ -1169,7 +1173,7 @@ const running = () => allTurbines().some(t => !t.down && !t.a);
 const emergency = () => !running() && !allTurbines().some(t => t.q > 0);
 const achCount = () => ACH.filter(a => S.ach[a.id]).length;
 const bonus = () => (1 + ACH_BONUS * achCount() + RUN_BONUS * runCount() + CHAL_BONUS * chalCount()) * (1 + PRESTIGE_BONUS * S.prestige) * (res('world') ? 1.25 : 1)
-  * (1 + DEEP_BONUS * S.deep) * (1 + 0.05 * perk('eff')) * (Date.now() < wishUntil ? 2 : 1);
+  * (1 + DEEP_BONUS * S.deep) * (1 + 0.05 * perk('eff')) * (1 + 0.03 * perk('grow')) * (Date.now() < wishUntil ? 2 : 1);
 let wishUntil = 0; // Sternschnuppe: doppelte Einnahmen bis dahin (nur im Speicher)
 const towerMul = () => 1 + 0.04 * S.tower;
 const hubWind = p => p.wind * towerMul();
@@ -1266,7 +1270,7 @@ function stepPark(id, p, dt, now, quiet) {
   const pf = iced(p) ? 0 : parkPF(id, hubWind(p)) * (p.event?.type === 'eis' ? 0.95 : 1); // Blattheizung kostet etwas Leistung
   const wake = (1 - wakeLoss(p.turbines.length, S.wake)) * (1 + 0.03 * S.lidar) * (p.event?.type === 'vogel' ? (S.radar ? 0.95 : 0.5) : 1) // LiDAR, Vogelzug
     * (site.land && (hour >= 22 || hour < 6) ? NOISE[S.serr] : 1) // Schallschutz nachts an Land
-    * (res('pitch') ? 1.05 : 1) * (res('kite') ? 1.2 : 1) * (id === 'rgn' && hasSpec(id) ? 1.2 : 1);
+    * (res('pitch') ? 1.05 : 1) * (1 + 0.05 * S.tune) * (res('kite') ? 1.2 : 1) * (id === 'rgn' && hasSpec(id) ? 1.2 : 1);
   // Wartung: Vertrag stellt Aufträge ein, Schiffe arbeiten die Warteschlange ab (im Sturm bleiben sie im Hafen)
   let busy = 0;
   for (const t of p.turbines) {
@@ -1552,6 +1556,7 @@ $('upArea').addEventListener('click', act(() => { const c = areaCost(S.view), p 
 $('citizen').addEventListener('click', act(() => { if (SITES[S.view].land) P().citizen = !P().citizen; }));
 $('upSerr').addEventListener('click', act(() => buyLevel(S, 'serr', SERR_COST)));
 $('upTower').addEventListener('click', act(() => buyLevel(S, 'tower', TOWER_COST)));
+$('upTune').addEventListener('click', act(() => { const c = tuneCost(); if (S.money < c) return; S.money -= c; S.tune++; ping(988); }));
 $('upWake').addEventListener('click', act(() => buyLevel(S, 'wake', WAKE_COST)));
 $('upCms').addEventListener('click', act(() => buyLevel(S, 'cms', CMS_COST)));
 const buyFlag = (key, cost) => { if (!P()[key] && S.money >= cost) { S.money -= cost; P()[key] = true; ping(1046); } };
@@ -1932,7 +1937,9 @@ const nf0 = new Intl.NumberFormat(LOC, { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat(LOC, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nfMax1 = new Intl.NumberFormat(LOC, { maximumFractionDigits: 1 });
 const nfC = new Intl.NumberFormat(LOC, { notation: 'compact', maximumFractionDigits: 2 });
-const fmtBig = x => Math.abs(x) >= 1e18 ? nfMax1.format(x / 1e18) + L(' Trill.', ' Qi') : Math.abs(x) >= 1e15 ? nfMax1.format(x / 1e15) + L(' Brd.', ' Qa') : nfC.format(x); // Intl kennt nur bis Bio.
+const BIG = [[1e33, ' Quintd.', ' Dc'], [1e30, ' Quint.', ' No'], [1e27, ' Quadrd.', ' Oc'], [1e24, ' Quadr.', ' Sp'], [1e21, ' Trd.', ' Sx'], [1e18, ' Trill.', ' Qi'], [1e15, ' Brd.', ' Qa']];
+const fmtBig = x => { const a = Math.abs(x), u = BIG.find(([v]) => a >= v); // Intl kennt nur bis Bio., darüber eigene Namen, ganz oben Exponent
+  return a >= 1e36 ? x.toExponential(2).replace('e+', 'e').replace('.', L(',', '.')) : u ? nfMax1.format(x / u[0]) + L(u[1], u[2]) : nfC.format(x); };
 const fmtMoney = x => { const s = Math.abs(x) < 1e6 ? nf0.format(Math.floor(x)) : fmtBig(x); return LANG === 'en' ? (s[0] === '-' ? '-€' + s.slice(1) : '€' + s) : s + ' €'; };
 const nfC1 = new Intl.NumberFormat(LOC, { notation: 'compact', maximumFractionDigits: 1 });
 const fmtRate = x => Math.abs(x) < 1e4 ? nf1.format(x) : Math.abs(x) < 1e6 ? nf0.format(x) : Math.abs(x) < 1e15 ? nfC1.format(x) : fmtBig(x); // €/s kurz genug für die Kacheln oben
@@ -2087,6 +2094,8 @@ function renderBuild() {
   lvlButton($('upFarm'), site.land ? L('🐝 Blühwiesen & Imkerei', '🐝 Wildflower meadows & beekeeping') : L('🦪 Muschelzucht', '🦪 Mussel farming'), p.farm, FARM_COST, L(`${site.land ? 'Honig und Blumen zwischen den Turbinen' : 'Muscheln und Algen an den Fundamenten'}: ${nfMax1.format(FARM_EPS[p.farm + 1])} €/s je Turbine, egal ob Wind weht`, `${site.land ? 'Honey and flowers between the turbines' : 'Mussels and seaweed on the foundations'}: €${nfMax1.format(FARM_EPS[p.farm + 1])}/s per turbine, wind or no wind`), b);
   lvlButton($('upXgen'), site.land ? L('🐄 Biogasanlage', '🐄 Biogas plant') : L('🌊 Wellenkraftwerk', '🌊 Wave power plant'), p.xgen, XGEN_COST, site.land ? L(`${fmtNum(XGEN_MW[p.xgen + 1])} MW – springt nur an, wenn Strom teuer ist (Abendspitze, Krise, Hitze)`, `${fmtNum(XGEN_MW[p.xgen + 1])} MW – only kicks in when power is expensive (evening peak, crisis, heat)`) : L(`${fmtNum(XGEN_MW[p.xgen + 1])} MW – Wellen folgen dem Wind, liefern auch im Sturm`, `${fmtNum(XGEN_MW[p.xgen + 1])} MW – waves follow the wind and deliver even in storms`), b);
   lvlButton($('upTower'), L('🗼 Höhere Türme', '🗼 Taller towers'), S.tower, TOWER_COST, L(`+${(S.tower + 1) * 4} % Wind auf Nabenhöhe (dafür früher Sturmabschaltung)`, `+${(S.tower + 1) * 4} % wind at hub height (but earlier storm shutdown)`));
+  setHtml($('upTune'), upHtml(L(`⚙️ Feintuning · Stufe ${S.tune}`, `⚙️ Fine-tuning · level ${S.tune}`), L(`Endlos: +5 % Leistung in allen Parks je Stufe (jetzt +${S.tune * 5} %) – ${fmtMoney(tuneCost())}`, `Endless: +5 % output in all farms per level (now +${S.tune * 5} %) – ${fmtMoney(tuneCost())}`)));
+  $('upTune').disabled = S.money < tuneCost();
   lvlButton($('upWake'), L('🌀 Wake-Steering', '🌀 Wake steering'), S.wake, WAKE_COST, L(`Parkeffekt nur noch ${pct(1 - 0.2 * (S.wake + 1))} statt ${pct(1 - 0.2 * S.wake)} – große Parks verlieren weniger`, `Wake effect only ${pct(1 - 0.2 * (S.wake + 1))} instead of ${pct(1 - 0.2 * S.wake)} – large farms lose less`));
   lvlButton($('upCms'), L('📈 Zustandsüberwachung', '📈 Condition monitoring'), S.cms, CMS_COST, L(`${(S.cms + 1) * 25} % weniger zufällige Defekte`, `${(S.cms + 1) * 25} % fewer random faults`));
   lvlButton($('upLep'), L('🛡 Erosionsschutz', '🛡 Erosion protection'), S.lep, LEP_COST, L(`Blattkanten-Beschichtung: ${(S.lep + 1) * 20} % weniger Verschleiß`, `Leading-edge coating: ${(S.lep + 1) * 20} % less wear`));
@@ -2406,8 +2415,8 @@ function renderAdvent() {
 function renderHQ() {
   setHtml($('hqInfo'), L(`Jedes Repowering bringt so viel <b>⭐ Know-how</b> wie Bonuspunkte. Know-how kostet keine Bonuspunkte und bleibt für immer.<br>Verfügbar: <b>${nf0.format(S.kh)} ⭐</b>`, `Every repowering yields as much <b>⭐ know-how</b> as bonus points. Know-how costs no bonus points and lasts forever.<br>Available: <b>${nf0.format(S.kh)} ⭐</b>`));
   setHtml($('perks'), Object.entries(PERKS).map(([id, d]) => { const l = perk(id), c = d.cost[l], lock = d.req && !perk(d.req);
-    return L(`<div class="res${c === undefined ? ' done' : ''}"><span><b>${d.name}</b>${d.cost.length > 1 ? ` (${l}/${d.cost.length})` : ''}<br>${d.desc}${lock ? `<br>🔒 braucht ${PERKS[d.req].name}` : ''}</span>
-      <button data-perk="${id}"${c === undefined || lock || S.kh < c ? ' disabled' : ''}>${c === undefined ? '✓' : `${c} ⭐`}</button></div>`, `<div class="res${c === undefined ? ' done' : ''}"><span><b>${d.name}</b>${d.cost.length > 1 ? ` (${l}/${d.cost.length})` : ''}<br>${d.desc}${lock ? `<br>🔒 requires ${PERKS[d.req].name}` : ''}</span>
+    return L(`<div class="res${c === undefined ? ' done' : ''}"><span><b>${d.name}</b>${d.cost.length > 50 ? ` (${l})` : d.cost.length > 1 ? ` (${l}/${d.cost.length})` : ''}<br>${d.desc}${lock ? `<br>🔒 braucht ${PERKS[d.req].name}` : ''}</span>
+      <button data-perk="${id}"${c === undefined || lock || S.kh < c ? ' disabled' : ''}>${c === undefined ? '✓' : `${c} ⭐`}</button></div>`, `<div class="res${c === undefined ? ' done' : ''}"><span><b>${d.name}</b>${d.cost.length > 50 ? ` (${l})` : d.cost.length > 1 ? ` (${l}/${d.cost.length})` : ''}<br>${d.desc}${lock ? `<br>🔒 requires ${PERKS[d.req].name}` : ''}</span>
       <button data-perk="${id}"${c === undefined || lock || S.kh < c ? ' disabled' : ''}>${c === undefined ? '✓' : `${c} ⭐`}</button></div>`); }).join(''));
   $('autoToggle').hidden = !perk('auto');
   setHtml($('autoToggle'), upHtml(L(`🤖 Autopilot: ${S.autoOn ? 'AN' : 'AUS'}`, `🤖 Autopilot: ${S.autoOn ? 'ON' : 'OFF'}`), S.autoOn ? L(`Repowert bei ${Math.max(3, Math.ceil(S.prestige * 0.5))} Punkten (jetzt möglich: ${prestigeGain(S.earned)}) · Tippen zum Abschalten`, `Repowers at ${Math.max(3, Math.ceil(S.prestige * 0.5))} points (possible now: ${prestigeGain(S.earned)}) · Tap to switch off`) : L('Tippen zum Einschalten', 'Tap to switch on')));
