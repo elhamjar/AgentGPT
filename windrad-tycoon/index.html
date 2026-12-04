@@ -473,6 +473,9 @@ const FEVENTS = {
   stoer: { label: '🔥 Maschinenstörung', dur: 90 },
   vip:   { label: '🤵 Großkunde besichtigt das Werk: +25 % Verkaufspreis', dur: 120 },
   stahl: { label: '📈 Stahlpreis-Schock: Material +40 %', dur: 120 },
+  billig: { label: '📉 Stahl im Sonderangebot: Material −30 %', dur: 120 },
+  strom: { label: '⚡ Stromausfall im Gewerbegebiet: halbes Tempo (ein Solardach hätte geholfen)', dur: 45 },
+  kuchen: { label: '🎂 Der Chef hat Geburtstag – Kuchen für alle: +25 % Tempo', dur: 90 },
   streik:  { label: '✊ Betriebsrat fordert einen Bonus – sonst wird gestreikt!', dur: 60 },
   streikt: { label: '🪧 STREIK! Alle Linien stehen still', dur: 60 },
 };
@@ -493,9 +496,10 @@ const freshFab = (now = Date.now()) => ({ money: 1.5e7, lines: { blade: 1, tower
   stock: 0, model: 0, ...Object.fromEntries(Object.keys(FUPS).map(k => [k, 0])), sales: 0, pm: 0, werk: 0, sold: 0, soldMW: 0, earned: 0,
   allEarned: 0, pat: 0, resets: 0, boostUntil: 0, boostAt: 0, exp: 0, moralUntil: 0, order: null, nextOrderAt: now + 120000, ev: null, nextEvAt: now + 90000 });
 const fModel = () => FMODELS[S.fab.model];
+const FROLL = [['vip', 0.1], ['streik', 0.08], ['stahl', 0.08], ['billig', 0.06], ['strom', 0.05], ['kuchen', 0.05], ['messe', 0.04], ['tuev', 0.04]]; // Anteile neben Störungen (Rest: ruhig)
 const fEv = (type, now = Date.now()) => S.fab.ev?.type === type && now < S.fab.ev.until;
 const fBoost = (now = Date.now()) => now < S.fab.boostUntil;
-const fSpeed = (now = Date.now()) => (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto) * 1.5 ** S.fab.schicht * (fBoost(now) ? 2 : 1) * (now < S.fab.moralUntil ? 1.25 : 1) * (now < fFrenzyUntil ? 5 : 1);
+const fSpeed = (now = Date.now()) => (fEv('strom', now) ? 0.5 : 1) * (fEv('kuchen', now) ? 1.25 : 1) * (1 + 0.04 * S.fab.kantine) * (1 + 0.05 * S.fab.auto) * 1.5 ** S.fab.schicht * (fBoost(now) ? 2 : 1) * (now < S.fab.moralUntil ? 1.25 : 1) * (now < fFrenzyUntil ? 5 : 1);
 const fMileN = k => FMILE.filter(m => S.fab.lines[k] >= m).length;
 const fNextMile = k => FMILE.find(m => S.fab.lines[k] < m);
 const fLineRate = k => FLINES[k].rate * S.fab.lines[k] * 2 ** fMileN(k) * fSpeed() / FLINES[k].per; // in Turbinen-Sätzen je Sekunde
@@ -505,7 +509,7 @@ const fBuf = k => FLINES[k].per * 3 * (S.fab.lager + 1); // kleine Teile-Puffer:
 const fUpCost = (k, n = 1) => Math.round(FLINES[k].cost * FGROW ** (S.fab.lines[k] - 1) * (FGROW ** n - 1) / (FGROW - 1)); // n Stufen auf einmal
 const fMaxBuy = (k, money) => Math.max(0, Math.floor(Math.log(Math.max(0, money) * (FGROW - 1) / (FLINES[k].cost * FGROW ** (S.fab.lines[k] - 1)) + 1) / Math.log(FGROW)));
 const fBase = () => fModel().mw * 1e6;
-const fMat = k => fBase() * FLINES[k].share * (1 - 0.04 * S.fab.buy) * (fEv('stahl') ? 1.4 : 1);
+const fMat = k => fBase() * FLINES[k].share * (1 - 0.04 * S.fab.buy) * (fEv('stahl') ? 1.4 : 1) * (fEv('billig') ? 0.7 : 1);
 const fMat1 = () => Object.keys(FLINES).reduce((a, k) => a + fMat(k) * FLINES[k].per, 0); // Material je Turbine
 const fMsN = () => FMS.filter(m => S.fab.sold >= m).length;
 const demand = (now = Date.now()) => 1 + 0.15 * Math.sin(now / 240000 * 2 * Math.PI) + 0.05 * Math.sin(now / 57000 * 2 * Math.PI); // 80–120 %
@@ -601,7 +605,13 @@ function fabTick(dt, now, quiet) {
   if (!f.ev && now >= f.nextEvAt) {
     const r = Math.random(), pStoer = 0.5 * (1 - 0.2 * f.safety) * (1 - 0.02 * f.kantine);
     // feste Anteile: was Sicherheit/Kantine an Störungen einsparen, wird zu ruhigen Phasen (nicht zu Stahl-Schocks)
-    const type = r < pStoer ? 'stoer' : r < pStoer + 0.2 ? 'vip' : r < pStoer + 0.35 ? 'streik' : r < pStoer + 0.5 ? 'stahl' : null;
+    let x = r - pStoer, type = x < 0 ? 'stoer' : null;
+    if (!type) for (const [k, w] of FROLL) if ((x -= w) < 0) { type = k; break; }
+    if (type === 'messe') { f.nextOrderAt = now; fNote('🎪 Messeauftritt: ein Großkunde will sofort bestellen!'); type = null; } // Sofort-Ereignisse ohne Dauer
+    else if (type === 'tuev') {
+      if (f.safety >= 3) { const g = Math.max(1000, fIncS(now) * 120); fEarn(g); fNote(`🕵️ TÜV-Prüfung bestanden – das Prüfsiegel bringt +${fmtMoney(g)}`); type = null; }
+      else { type = 'stoer'; fNote('🕵️ TÜV findet Mängel und legt eine Linie still (Sicherheitstraining ab Stufe 3 hilft)'); }
+    } else if (type === 'strom' && f.solar > 0) { fNote('⚡ Stromausfall im Gewerbegebiet – dein Solardach hält die Halle am Laufen!'); type = null; }
     if (type) { f.ev = { type, until: now + FEVENTS[type].dur * 1000, line: type === 'stoer' ? pickOne(Object.keys(FLINES)) : null };
       fNote(type === 'stoer' ? `🔥 Störung an der ${FLINES[f.ev.line].short}-Linie!` : FEVENTS[type].label); }
     f.nextEvAt = now + (type ? FEVENTS[type].dur * 1000 : 0) + rand(90, 200) * 1000; // Pause zählt erst ab Ende des Ereignisses
@@ -710,9 +720,15 @@ const EVENTS = {
   vogel:  { label: '🦅 Vogelzug', hint: 'Turbinen drosseln zum Schutz der Zugvögel – halbe Leistung (mit Vogelradar kaum Verlust)', dur: [40, 80] },
   gewitter: { label: '🌩 Gewitter', hint: 'Blitze schlagen in Turbinen ein – Blitzschutz leitet sie ab', dur: [40, 70], wind: [13, 19] },
   front:  { label: '🌬 Starkwindfront', hint: 'Kräftiger, gleichmäßiger Wind ohne Sturmböen – alle Turbinen auf Volllast', dur: [50, 90], wind: [15, 20] },
+  wal:    { label: '🐋 Wale im Park', hint: 'Eine Walschule zieht vorbei – das Besucherzentrum verkauft dreimal so viele Tickets', dur: [50, 90] },
+  nebel:  { label: '🌁 Dichter Nebel', hint: 'Wartungsteams kommen nur halb so schnell voran (Hubschrauber fliegen nach Instrumenten)', dur: [50, 100] },
+  hitze:  { label: '🥵 Hitzewelle', hint: 'Klimaanlagen laufen auf Hochtouren – Strompreis +50 %', dur: [60, 100] },
+  schafe: { label: '🐑 Schafherde', hint: 'Schafe mähen den Windpark – Wartungsteams 25 % schneller, Besucher +50 %', dur: [60, 120] },
   kabel:  { label: '🔌 Kabelschaden', hint: 'Seekabel beschädigt – nur 30 % Netzkapazität, Speicher und H₂ fangen den Rest auf', dur: [60, 120] },
 };
-const KINDS = ['defekt', 'sturm', 'flaute', 'eis', 'solar', 'krise', 'kabel', 'foerder', 'vogel', 'protest', 'gewitter', 'front', 'nichts'];
+const BOTTLE = ['Wer das findet: Ich will auch ein Windrad!', 'Bitte mehr Wind schicken. Gruß, ein Segler', 'Hilfe, ich bin auf einer Insel. Aber es ist ganz schön hier.',
+  'Euer Windrad hat meinen Drachen gefressen.', 'Schatzkarte: X = unter Turbine 7', 'Grüße aus Helgoland! Die Möwen klauen hier Pommes.', 'Kauft Aktien! (Keine Anlageberatung.)'];
+const KINDS = ['defekt', 'sturm', 'flaute', 'eis', 'solar', 'krise', 'kabel', 'foerder', 'vogel', 'protest', 'gewitter', 'front', 'wal', 'nebel', 'hitze', 'flasche', 'schafe', 'nichts'];
 const SEASONS = [ // Jahreszeit je Standort; Südhalbkugel um ein halbes Jahr versetzt
   { name: 'Frühling', icon: '🌱', wind: 0, storm: 1, flaute: 1, sun: 1 },
   { name: 'Sommer', icon: '☀️', wind: -1.5, storm: 0.6, flaute: 1.6, sun: 1.3 },
@@ -986,6 +1002,7 @@ function pickKind(id, now) {
   const site = SITES[id], se = seasonOf(id, now);
   const w = [0.4 * (1 - 0.25 * S.cms), 0.3 * site.storm * se.storm, 0.3 * site.flaute * se.flaute,
     se === SEASONS[3] && site.cold ? 0.25 : 0, se === SEASONS[1] ? 0.2 : 0, 0.07, 0.07, 0.05, se === SEASONS[0] || se === SEASONS[2] ? 0.1 : 0, site.land && !S.sites[id].citizen ? 0.12 : 0, se === SEASONS[1] ? 0.12 : 0.04, se === SEASONS[2] || se === SEASONS[3] ? 0.08 : 0.04]; // …, Starkwindfront (Herbst/Winter);, Vogelzug (Frühling/Herbst), Protest (nur an Land), Gewitter (v. a. Sommer)
+  w.push(site.land ? 0 : 0.05, se === SEASONS[0] || se === SEASONS[2] ? 0.07 : 0.03, se === SEASONS[1] ? 0.1 : 0, site.land ? 0 : 0.04, site.land ? 0.07 : 0); // Wale, Nebel, Hitze, Flaschenpost, Schafe
   if (S.chal === 'sturm') { w[1] *= 3; w[10] *= 3; }
   w.push(Math.max(0, 1 - w.reduce((a, b) => a + b))); // nichts
   let r = Math.random() * w.reduce((a, b) => a + b), k = 0;
@@ -1010,6 +1027,10 @@ function updateEvents(id, p, now, quiet) {
     const grant = Math.round(p.turbines.length * siteMW(id) * EUR_PER_MWS * 120 * SITES[id].price);
     S.money += grant; S.stats.grants++;
     notify(id, `🎁 Förderprogramm: +${fmtMoney(grant)} Zuschuss für ${SITES[id].name}`, quiet);
+  } else if (kind === 'flasche') { // Flaschenpost: kleiner Fund und ein Gruß
+    const g = Math.round(p.turbines.length * siteMW(id) * EUR_PER_MWS * 40 * SITES[id].price);
+    S.money += g; S.earned += g; S.lifetime += g;
+    notify(id, `🍾 Flaschenpost bei ${SITES[id].name}: „${pickOne(BOTTLE)}“ – und ${fmtMoney(g)} dabei!`, quiet);
   } else if (kind !== 'nichts' && !p.event && (kind !== 'solar' || (h >= 9 && h <= 16))) { // Solarspitze nur tagsüber
     p.event = { type: kind, until: now + rand(...EVENTS[kind].dur) * 1000 };
     p.stormHit = false;
@@ -1058,7 +1079,7 @@ function stepPark(id, p, dt, now, quiet) {
   const breakRisk = storm ? dt * 0.003 * (id === 'taiwan' && hasSpec(id) ? 0.2 : 1) : 0;
   p.turbines.forEach((t, i) => {
     if (t.a) {
-      if ((!storm || p.heli) && (t.q -= dt * (storm ? 0.5 : 1)) <= 0) { Object.assign(t, { q: 0, qt: 0, a: false, cond: 100, down: false, ins: false }); S.stats.repairs++; }
+      if ((!storm || p.heli) && (t.q -= dt * (storm ? 0.5 : 1) * (p.event?.type === 'nebel' && !p.heli ? 0.5 : p.event?.type === 'schafe' ? 1.25 : 1)) <= 0) { Object.assign(t, { q: 0, qt: 0, a: false, cond: 100, down: false, ins: false }); S.stats.repairs++; }
       return;
     }
     if (t.down) return;
@@ -1069,7 +1090,7 @@ function stepPark(id, p, dt, now, quiet) {
   });
   const pv = PV_MW[p.pv] * sunF(id, p, now); prod += pv; // Solar läuft über dasselbe Kabel, denselben Speicher
   // Energiefluss: Wasserstoff (wenn lohnender) -> Speicher laden (wenn billig) -> Netz (Kabel-Limit) -> Überschuss in Speicher/H2 -> abgeregelt
-  const dp = p.event?.type === 'solar' ? -0.3 : dayPrice(localHour(id, now)) * (p.event?.type === 'krise' ? 2 : 1), sellP = ppaOn(now) ? S.ppa.f : dp;
+  const dp = p.event?.type === 'solar' ? -0.3 : dayPrice(localHour(id, now)) * (p.event?.type === 'krise' ? 2 : 1) * (p.event?.type === 'hitze' ? 1.5 : 1), sellP = ppaOn(now) ? S.ppa.f : dp;
   const landMul = (p.citizen ? 1 - CITIZEN_SHARE : 1) * (id === 'kast' && p.spec && hour >= 9 && hour < 17 ? 1.15 : 1) * (id === 'gansu' && p.spec ? 1.4 : 1) * (id === 'hokk' && p.spec ? 1.25 : 1);
   const gridVal = EUR_PER_MWH * site.price * sellP * (1 + 0.04 * S.soft) * landMul * (res('trade') ? 1.08 : 1) * (res('supergrid') ? 1.15 : 1), cheap = BAT_CHEAP + 0.05 * S.soft, dear = BAT_DEAR - 0.05 * S.soft, h2Val = S.h2Price * h2PerMWh() * h2Mul();
   const cap = cableMW(id), batMax = batCap(p), rate = batMax / 4, ely = ELY_MW[p.ely];
@@ -1086,7 +1107,7 @@ function stepPark(id, p, dt, now, quiet) {
   S.h2 += toH2 * dt / HOUR_S * h2PerMWh();
   const hydro = id === 'norw' && hasSpec(id) && gridVal > 0 ? excess * 0.5 : 0; // Pumpspeicher vergütet Überschuss zur Hälfte
   const mwh = exp * dt / HOUR_S, gain = (mwh + hydro * dt / HOUR_S) * gridVal * bonus();
-  const visEps = VISIT_EPS[p.visit] * p.turbines.length * bonus(), vis = visEps * dt; // Besucherzentrum: Eintritt unabhängig vom Wind
+  const visEps = VISIT_EPS[p.visit] * p.turbines.length * bonus() * (p.event?.type === 'wal' ? 3 : p.event?.type === 'schafe' ? 1.5 : 1), vis = visEps * dt; // Besucherzentrum: Eintritt unabhängig vom Wind
   S.money += gain + vis; S.earned += gain + vis; S.lifetime += gain + vis; S.stats.mwh += mwh;
   if (S.job) S.job.done += mwh;
   flow[id] = { prod, pv, exp, excess, toH2, charge, discharge, eps: (exp + hydro) * gridVal / HOUR_S * bonus() + visEps, dp };
@@ -2263,6 +2284,22 @@ function fSceneLines(mk) {
     [['w', 'Wer hat meinen Joghurt aus dem Kühlschrank gegessen?'], ['m', 'ICH LEITE HIER EINE FABRIK, KEINEN KINDERGARTEN!!!', 'yell']],
     [['w', f.kantine ? 'Der Kaffeeautomat ist leer.' : 'Wann kriegen wir endlich eine Kantine?'], ['m', f.kantine ? 'UND DAFÜR STÖRST DU MICH?!' : 'WASSER GIBT\'S AM HAHN!!!', 'yell']],
   ];
+  pool.push(
+    [['w', 'Chef, mein Hamster ist krank. Kann ich nach Hause?'], ['m', 'DEIN HAMSTER?! WIR BAUEN HIER KRAFTWERKE!!!', 'yell'], ['w', 'Er heißt Turbine …']],
+    [['w', 'Ich hab die Schrauben falsch rum eingebaut.'], ['m', 'WIE BAUT MAN SCHRAUBEN FALSCH RUM EIN?!', 'yell'], ['w', 'Mit viel Kraft.']],
+    [['w', 'Darf ich freitags ins Homeoffice?'], ['m', 'DU SCHWEISST TÜRME!!!', 'yell'], ['w', 'Ich hab einen großen Balkon …']],
+    [['w', 'Wir haben Post vom Finanzamt.'], ['m', 'Leg sie zu den anderen. Unter den Tisch.']],
+    [['w', 'Ich hab einen Verbesserungsvorschlag eingereicht.'], ['m', 'Und zwar?'], ['w', 'Mehr Kuchen.'], ['m', 'ABGELEHNT!!!', 'yell']],
+    [['m', 'Weißt du, warum du hier bist?'], ['w', 'Gehaltserhöhung?'], ['m', 'DU HAST MEINE TASSE BENUTZT!!!', 'yell']],
+    [['w', 'Die Werkskatze hat auf den Bauplan gebrochen.'], ['m', 'Dann bauen wir das jetzt so. Sieht modern aus.']],
+    [['m', 'Ab heute gibt es Obst in der Pause!', 'good'], ['w', 'Ist das Kuchen?'], ['m', 'Es ist ein Apfel.']],
+    [['w', 'Der Praktikant hat den Not-Aus als Lichtschalter benutzt.'], ['m', 'SCHON WIEDER?!', 'yell'], ['w', 'Es war dunkel …']],
+    [['w', 'Ich hab im Lotto gewonnen!'], ['m', 'Herzlichen Glückwunsch! Und jetzt?'], ['w', 'Ich bleib. Ich liebe Gondeln.'], ['m', 'Wir alle lieben Gondeln.', 'good']],
+    [['w', 'Darf ich ein Foto von der Halle für Instagram machen?'], ['m', 'NUR MIT MIR DRAUF!!!', 'yell']],
+  );
+  if (fEv('billig')) pool.push([['w', 'Stahl ist gerade spottbillig!'], ['m', 'DANN KAUF DEN HÄNDLER LEER!!!', 'yell']]);
+  if (fEv('strom')) pool.push([['w', 'Chef … es ist dunkel.'], ['m', 'DANN ARBEITET HALT IM DUNKELN!!!', 'yell'], ['w', 'Ich seh meine Hände nicht.']]);
+  if (fEv('kuchen')) pool.push([['w', 'Alles Gute zum Geburtstag, Chef!'], ['m', 'Danke … *schnief* … ihr seid wie Familie.', 'good'], ['w', 'Kriegen wir dann frei?'], ['m', 'NEIN!!!', 'yell']]);
   if (fEv('stoer')) pool.push([['w', `Die ${FLINES[f.ev.line].short}-Maschine qualmt schon wieder.`], ['m', 'WER HAT DA WIEDER KAFFEE REINGEKIPPT?!', 'yell'], ['w', 'Ich hol den Techniker …']]);
   if (fEv('vip')) pool.push([['w', 'Der Großkunde fragt, ob die Gondeln auch in Pink gehen.'], ['m', 'SAG JA! ALLES GEHT IN PINK!!!', 'yell']]);
   if (fEv('stahl')) pool.push([['w', 'Der Stahl ist schon wieder 40 % teurer!'], ['m', 'DANN VERHANDEL HALT BESSER!!!', 'yell']]);
@@ -2472,6 +2509,16 @@ function fStepAgents(c, now, dt) {
     fPerson(c, s.x, s.y, { id: s.id, shirt: s.shirt, hair: '#3d2b1f', dir: s.dir, walk: s.phase === 'smoke' ? 0 : s.step, work: s.phase === 'smoke' && now % 5000 < 900 ? now / 150 : 0 });
     if (s.phase === 'smoke') { c.fillStyle = now % 1000 < 500 ? '#ff7a1a' : '#ffb347'; c.beginPath(); c.arc(s.x + 4, s.y - 3, 0.9, 0, 7); c.fill(); }
   });
+  // Werkskatze: schlendert über den Gang, schläft zwischendurch
+  const cat = fab.cat ??= { x: 150, y: WALK_Y, speed: 16, path: [], nap: 0 };
+  if (now > cat.nap && fWalk(cat, dt)) { if (Math.random() < 0.5) cat.nap = now + rand(6000, 16000); cat.path = [[rand(70, 245), WALK_Y + rand(-3, 3)]]; }
+  const sleep = now < cat.nap; c.fillStyle = '#e08a2e';
+  if (sleep) { c.beginPath(); c.arc(cat.x, cat.y, 3.6, 0, 7); c.fill(); c.strokeStyle = '#e08a2e'; c.lineWidth = 1.2; c.beginPath(); c.arc(cat.x, cat.y, 4.6, 0.3, 2.2); c.stroke();
+    if (now % 2400 < 1600) { c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '700 5px system-ui'; c.textAlign = 'left'; c.fillText('z', cat.x + 4, cat.y - 4 - (now % 2400) / 600); } }
+  else { const d = cat.dir || 0, fx = Math.cos(d), fy = Math.sin(d);
+    c.beginPath(); c.ellipse(cat.x, cat.y, 4, 2.4, d, 0, 7); c.fill(); c.beginPath(); c.arc(cat.x + fx * 4.5, cat.y + fy * 4.5, 2, 0, 7); c.fill();
+    c.strokeStyle = '#e08a2e'; c.lineWidth = 1; c.beginPath(); c.moveTo(cat.x - fx * 4, cat.y - fy * 4); c.quadraticCurveTo(cat.x - fx * 7, cat.y - fy * 7 + Math.sin(now / 200) * 2, cat.x - fx * 8, cat.y - fy * 5); c.stroke(); }
+  fab.hits.push({ x: cat.x, y: cat.y, r: 9, id: 'cat' });
   // Großkunde auf Werksbesichtigung
   if (fEv('vip')) {
     if (!fab.vip) fab.vip = { id: 'vip', x: AISLE_L, y: CORR_Y, speed: 12, path: [] };
@@ -2519,6 +2566,7 @@ function drawFab(dt, t) {
   c.fillStyle = '#323d48'; c.fillRect(8, 138, 40, 262); c.strokeStyle = '#ffc63a'; c.setLineDash([4, 4]); c.strokeRect(8, 138, 40, 262); c.setLineDash([]);
   const pallets = Math.min(10, Math.ceil(Math.log10(1 + Math.max(0, f.money)) * 1.1) - 2);
   for (let i = 0; i < pallets; i++) { const px = 12 + (i % 2) * 17, py = 146 + Math.floor(i / 2) * 22; c.fillStyle = '#8a6a45'; c.fillRect(px, py, 14, 16); c.strokeStyle = '#5d4630'; c.lineWidth = 1; c.strokeRect(px, py, 14, 16); c.fillStyle = '#b5b9bd'; c.fillRect(px + 2, py + 2, 10, 5); }
+  if (fEv('billig')) { c.fillStyle = '#2e9e57'; c.fillRect(8, 384, 40, 12); c.fillStyle = '#fff'; c.font = '800 6.5px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('STAHL −30 %', 28, 390); }
   if (fEv('stahl')) { c.fillStyle = '#e63b3b'; c.fillRect(8, 384, 40, 12); c.fillStyle = '#fff'; c.font = '800 6.5px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('STAHL +40 %', 28, 390); }
   // Produktionslinien
   for (const [key, y] of LANES) {
@@ -2623,6 +2671,12 @@ function drawFab(dt, t) {
     if (!tr.wait || now > tr.wait) tr.x += dt * 55 * tr.dir; else if (tr.load === 'mat' && now > tr.wait - 300) tr.load = null;
     fTruck(c, tr.x, tr.y, tr.dir, tr.load); fab.hits.push({ x: tr.x, y: tr.y, r: 16, id: 'truck' });
   }
+  if (fEv('kuchen')) { // Girlande im Flur, Kuchen in der Kantine
+    for (let x = 4; x < VW - 4; x += 8) { c.fillStyle = ['#e74c3c', '#f1c40f', '#3498db', '#2ecc71'][(x / 8 | 0) % 4]; c.beginPath(); c.moveTo(x, 103 + Math.sin(x / 30) * 2); c.lineTo(x + 6, 103 + Math.sin((x + 6) / 30) * 2); c.lineTo(x + 3, 109 + Math.sin(x / 30) * 2); c.fill(); }
+    c.font = '14px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🎂', KANTINE.x + KANTINE.w / 2, 30 + Math.sin(now / 400));
+  }
+  if (fEv('strom')) { c.fillStyle = `rgba(4,6,16,${now % 3000 < 120 ? 0.3 : 0.62})`; c.fillRect(0, 0, VW, WALL_Y); // Notbeleuchtung
+    for (const [lx, ly] of [[AISLE_L, 140], [AISLE_R, 140], [AISLE_L, 330], [AISLE_R, 330]]) { const g = c.createRadialGradient(lx, ly, 1, lx, ly, 26); g.addColorStop(0, 'rgba(120,255,140,.35)'); g.addColorStop(1, 'rgba(120,255,140,0)'); c.fillStyle = g; c.fillRect(lx - 26, ly - 26, 52, 52); } }
   // Sprechblasen: Dialog und angetippte Leute
   const sc = fab.scene;
   if (sc && sc.i >= 0 && sc.i < sc.lines.length) { const [who, text, mood] = sc.lines[sc.i], dx = sc.o.x + sc.o.w / 2;
@@ -2638,6 +2692,7 @@ const FQUIPS = {
   broken: ['Hat jemand den Reset-Knopf gesehen?', 'Das war ich nicht!', 'Aus und wieder an?'],
   strike: ['Wir wollen mehr!', 'Solidarität!', 'Erst Bonus, dann Arbeit!', 'Bolte, komm raus!'],
   smoke: ['Nur noch eine!', 'Ich hör ab Montag auf.', 'Hast du mal Feuer?', 'Hast du gehört? Bolte hat wieder rumgebrüllt.'],
+  cat: ['Miau.', 'Mrrrau!', '*schnurr*', 'Miau? (Futter?)', '*ignoriert dich*', '*legt sich auf dein Klemmbrett*'],
   cleaner: ['Nicht über meinen frisch gewischten Boden!', 'Ich seh alles. ALLES.', 'Wer war das mit dem Kaffeefleck?!'],
   eat: ['Schnitzel ist aus.', 'Mmmh, Currywurst!', 'Der Kaffee hier ist besser als zu Hause.', 'Pause ist heilig.'],
   vip: ['Ich will auch eine in Gold!', 'Und das hier kann alles fliegen?'],
@@ -3005,6 +3060,20 @@ function draw(dt, t) {
       ctx.fillStyle = ['#e8742c', '#2f6fb3', '#c0392b', '#f1c40f'][i % 4]; ctx.fillRect(gx, gy - 4 * k, 2 * k, 3 * k); ctx.fillStyle = '#f2c9a0'; ctx.fillRect(gx + 0.2 * k, gy - 5.5 * k, 1.6 * k, 1.6 * k); } // Besucher
   }
 
+  if (p.event?.type === 'wal') for (let i = 0; i < 3; i++) { // Wale: Rücken, Blas, ab und zu die Fluke
+    const wx = ((t * 0.012 * (1 + i * 0.2) + i * W * 0.37) % (W + 80)) - 40, wy = horizon + (front - horizon) * (0.45 + 0.12 * i), ph = (t / 1000 + i * 2.3) % 7, s = k * (1 + 0.25 * i);
+    ctx.fillStyle = rgb(mix([46, 56, 70], [52, 62, 76], lit));
+    if (ph < 5) { ctx.beginPath(); ctx.ellipse(wx, wy, 16 * s, 4 * s, 0, Math.PI, Math.PI * 2); ctx.fill(); }
+    else { const up = Math.sin((ph - 5) / 2 * Math.PI) * 10 * s; ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(wx - 8 * s, wy - up - 3 * s); ctx.lineTo(wx, wy - up + 1 * s); ctx.lineTo(wx + 8 * s, wy - up - 3 * s); ctx.fill(); }
+    if (ph < 0.8) { ctx.fillStyle = `rgba(235,245,255,${0.8 - ph})`; for (let j = 0; j < 6; j++) { const a = -Math.PI / 2 + (j - 2.5) * 0.25; ctx.beginPath(); ctx.arc(wx - 6 * s + Math.cos(a) * ph * 18 * s, wy - 4 * s + Math.sin(a) * ph * 22 * s, 1.6 * s, 0, 7); ctx.fill(); } }
+  }
+  if (p.event?.type === 'schafe') for (let i = 0; i < 7; i++) { // Schafe grasen vorne im Park
+    const sx = ((i * 61 + Math.sin(t / 4000 + i) * 25) % W + W) % W, sy = H - (4 + (i % 3) * 5) * k, s = k * 0.9, bob = Math.abs(Math.sin(t / 300 + i)) * 0.6 * s;
+    ctx.fillStyle = rgb(mix([90, 90, 90], [246, 246, 240], lit)); for (const [dx, dy] of [[-2, 0], [2, 0], [0, -1.5], [-1, 1], [1.5, 1]]) { ctx.beginPath(); ctx.arc(sx + dx * s, sy - 3 * s + dy * s - bob, 2.6 * s, 0, 7); ctx.fill(); }
+    ctx.fillStyle = rgb(mix([20, 20, 20], [50, 46, 44], lit)); ctx.beginPath(); ctx.arc(sx + (i % 2 ? 4.5 : -4.5) * s, sy - 3.5 * s - bob, 1.7 * s, 0, 7); ctx.fill();
+    ctx.fillRect(sx - 2 * s, sy - 0.5 * s, 0.8 * s, 2 * s); ctx.fillRect(sx + 1.5 * s, sy - 0.5 * s, 0.8 * s, 2 * s);
+  }
+
   // Möwen bei Tag und mäßigem Wind
   if (sun > 0 && p.wind < 16) {
     ctx.strokeStyle = rgb(mix([255, 255, 255], [40, 40, 40], 0.1)); ctx.lineWidth = 1.3;
@@ -3052,6 +3121,10 @@ function draw(dt, t) {
     for (let i = 0, n = p.event?.type === 'eis' ? 80 : 25; i < n; i++)
       ctx.fillRect((i * 137.5 + Math.sin(t / 900 + i) * 20 + t * 0.03 * (1 + p.wind / 10)) % W, (i * 71.3 + t * 0.04) % H, 2, 2);
   }
+  if (p.event?.type === 'nebel') { const g = ctx.createLinearGradient(0, horizon * 0.5, 0, H); const fc = mix([40, 44, 50], [214, 220, 226], lit);
+    g.addColorStop(0, rgb(fc, 0.15)); g.addColorStop(0.35, rgb(fc, 0.6 + 0.05 * Math.sin(t / 2000))); g.addColorStop(1, rgb(fc, 0.35)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+  if (p.event?.type === 'hitze' && sun > 0) { ctx.fillStyle = `rgba(255,140,40,${0.1 * sun})`; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = `rgba(255,255,255,${0.08 * sun})`; ctx.lineWidth = 1; for (let i = 0; i < 6; i++) { const y = horizon + 6 + i * 5; ctx.beginPath(); for (let x = 0; x <= W; x += 8) ctx.lineTo(x, y + Math.sin(x / 14 + t / 300 + i) * 1.5); ctx.stroke(); } } // Hitzeflimmern
   if (flash > 0) { ctx.fillStyle = `rgba(235,240,255,${flash * 0.45})`; ctx.fillRect(0, 0, W, H); flash -= dt * 5; }
 }
 
