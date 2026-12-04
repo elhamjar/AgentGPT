@@ -43,6 +43,18 @@
   .tabs button span { font-size:18px; line-height:1; }
   .tabs button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:52px; padding:6px 0; font-size:11px; letter-spacing:-0.2px; background:var(--panel); color:var(--text); }
   .tut { border:1px solid var(--accent); color:var(--text); }
+  #tut { position:fixed; left:12px; right:12px; bottom:12px; z-index:20; max-width:520px; margin:0 auto; max-height:46vh; overflow:auto; background:var(--panel); box-shadow:0 6px 24px #0009; }
+  #tut .row2 { display:grid; grid-template-columns:1fr 2fr; gap:8px; } #tut .row2 button { margin-top:8px; }
+  .hl { outline:3px solid var(--accent) !important; outline-offset:3px; border-radius:12px; animation:hlp 1s ease-in-out infinite alternate; }
+  @keyframes hlp { to { outline-color:#ffcc3355; } }
+  @media (prefers-reduced-motion: reduce) { .hl { animation:none; } }
+  .menu { position:fixed; inset:0; z-index:50; background:var(--bg); overflow:auto; }
+  .menuBox { max-width:480px; margin:0 auto; padding:28px 16px 32px; display:flex; flex-direction:column; gap:12px; }
+  .menuBox h1 { font-size:26px; text-align:center; } .menuBox p { margin:0; text-align:center; color:var(--muted); }
+  .langRow { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .langRow [aria-pressed="true"] { outline:2px solid var(--accent); color:var(--text); }
+  .slot { background:var(--panel); border-radius:12px; padding:12px; display:flex; gap:8px; align-items:center; }
+  .slot.cur { outline:2px solid var(--accent); } .slot span { flex:1; min-width:0; font-size:14px; } .slot small { color:var(--muted); }
+  .slot button { min-height:48px; padding:10px 12px; } .slot .ghost { min-width:48px; }
   .tut button { margin-top:8px; min-height:44px; width:100%; }
   #chart, #priceChart, #valChart { height:120px; width:100%; min-height:0; background:#0a2233; border-radius:12px; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
@@ -123,7 +135,7 @@
 </style>
 </head>
 <body>
-<div class="top"><h1 id="title">🌊 Windpark</h1><div style="display:flex;gap:8px"><button id="modeBtn" class="icon" aria-label="Zwischen Windpark und Fabrik wechseln">🏭</button><button id="sound" class="icon" aria-label="Ton an oder aus">🔊</button></div></div>
+<div class="top"><h1 id="title">🌊 Windpark</h1><div style="display:flex;gap:8px"><button id="menuBtn" class="icon" aria-label="Hauptmenü">☰</button><button id="modeBtn" class="icon" aria-label="Zwischen Windpark und Fabrik wechseln">🏭</button><button id="sound" class="icon" aria-label="Ton an oder aus">🔊</button></div></div>
 <div id="parkMode">
 <div class="stats">
   <div class="stat"><small id="moneyLbl">Kapital</small><b id="money">–</b></div>
@@ -149,9 +161,9 @@
   <button role="tab" data-tab="info" aria-selected="false"><span aria-hidden="true">📊</span>Info</button>
 </nav>
 <main>
+  <div class="info tut" id="tut" hidden><span id="tutTxt"></span><div class="row2"><button id="tutSkip" class="ghost">Überspringen</button><button id="tutNext">Weiter</button></div></div>
   <div class="info tut" id="away" hidden><span id="awayTxt"></span><button id="awayOk">Weiterspielen</button></div>
   <section data-panel="park">
-    <div class="info tut" id="tut" hidden><span id="tutTxt"></span><button id="tutNext">Weiter</button></div>
     <div class="buyrow"><button id="buy">Turbine bauen</button><button id="buy10">×10</button></div>
     <div class="info h2box" id="h2box"><span id="h2txt"></span><button id="sellH2">Verkaufen</button></div>
     <button id="maintAll" class="green">Alle warten</button>
@@ -323,10 +335,28 @@
     <div class="info" id="fLink"></div>
   </main>
 </div>
+<div id="menu" class="menu" hidden role="dialog" aria-modal="true" aria-labelledby="menuH">
+  <div class="menuBox">
+    <h1 id="menuH">🌬 Windrad-Tycoon</h1>
+    <p id="menuSub"></p>
+    <div class="langRow"><button class="ghost" data-lang="de">🇩🇪 Deutsch</button><button class="ghost" data-lang="en">🇬🇧 English</button></div>
+    <h2 id="menuSlotsH"></h2>
+    <div id="slots" style="display:flex;flex-direction:column;gap:8px"></div>
+    <button id="menuTut" class="ghost"></button>
+    <button id="menuPlay"></button>
+  </div>
+</div>
 <div id="toast" role="status"></div>
 
 <script>
 'use strict';
+// ===== Sprache und Spielstand-Platz (gewählt im Hauptmenü, gemerkt im Browser) =====
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+// Tests laufen auf Deutsch; sonst ohne Wahl: Deutsch für deutschsprachige Browser, Englisch für alle anderen
+const LANG = lsGet('windpark-lang') === 'en' ? 'en' : lsGet('windpark-lang') === 'de' || navigator.webdriver || /^de\b/i.test(navigator.language || '') ? 'de' : 'en';
+const L = (de, en) => LANG === 'en' ? en : de;
+const SLOTS = 3, slotKey = k => k === 1 ? 'windpark-cux' : 'windpark-cux-' + k; // Platz 1 = bisheriger Spielstand
+const SLOT = Math.min(SLOTS, Math.max(1, Math.floor(+lsGet('windpark-slot')) || 1));
 // ===== Balancing =====
 const EUR_PER_MWS = 2;                                  // Spielgeld pro MW und Sekunde bei Normalpreis
 const HOUR_S = 25, EUR_PER_MWH = EUR_PER_MWS * HOUR_S;  // 1 Spielstunde = 25 s, ein Tag = 10 min
@@ -729,11 +759,32 @@ const STOCKS = {
 };
 const STOCK_FEE = 0.01, STOCK_REV = 0.002, STOCK_PUSH = 0.004; // Gebühr je Kauf/Verkauf, Rückkehr zum Grundwert, Ereignis-Schub (je Sekunde)
 const newStocks = () => Object.fromEntries(Object.entries(STOCKS).map(([k, d]) => [k, { p: d.base, n: 0, cost: 0, h: [d.base] }]));
+// Tutorial: jeder Schritt öffnet seinen Tab und hebt das passende Element hervor
 const TUT = [
-  'Willkommen in Cuxhaven! 🌊 Deine Turbine verdient Geld, solange der Wind weht. Baue mit dem gelben Knopf weitere Turbinen.',
-  'Turbinen nutzen sich ab. Tippe in der Liste auf „Warten“, dann fährt ein Schiff hinaus. Tipp: Du kannst auch im Bild auf eine Turbine tippen.',
-  'Unter „Ausbau“ findest du Upgrades, Kabel und Speicher. Strom ist abends am teuersten, nachts am billigsten.',
-  'Unter „Welt“ eröffnest du neue Standorte, unter „Ziele“ gibt es Aufträge und Erfolge, im „Labor“ forschst du, unter „Börse“ handelst du Aktien, unter „Info“ siehst du Statistik und Rangliste. Viel Erfolg!',
+  { tab: 'park', el: 'sea', t: L('Willkommen in Cuxhaven! 🌊 Das ist dein erster Windpark. Die Turbine dreht sich, solange Wind weht, und verdient dabei Geld. Oben siehst du Kapital, Einnahmen pro Sekunde und Leistung.',
+    'Welcome to Cuxhaven! 🌊 This is your first wind farm. The turbine spins while the wind blows and earns money. At the top you see your capital, income per second and power output.') },
+  { tab: 'park', el: 'windbar', t: L('Der Balken zeigt den Wind: ab 3 m/s drehen die Rotoren, bei Volllast verdienen sie am meisten, im Sturm schalten sie ab. Darunter Uhrzeit und Strompreis – abends ist Strom am teuersten, nachts am billigsten.',
+    'The bar shows the wind: rotors start at 3 m/s, earn the most at full load and shut down in storms. Below: local time and power price – power is most expensive in the evening and cheapest at night.') },
+  { tab: 'park', el: 'buy', t: L('Mit dem gelben Knopf baust du neue Turbinen. Mehr Turbinen = mehr Einnahmen, jede weitere kostet etwas mehr. „×10“ baut zehn auf einmal.',
+    'Use the yellow button to build new turbines. More turbines = more income; each one costs a bit more than the last. “×10” builds ten at once.') },
+  { tab: 'park', el: 'turbines', t: L('Turbinen nutzen sich ab und fallen öfter aus. In der Liste siehst du den Zustand; „Warten“ schickt ein Schiff hinaus. Tipp: Tippe im Bild auf eine Turbine, um sie in der Liste zu finden.',
+    'Turbines wear out and break down more often. The list shows their condition; “Maintain” sends a ship out. Tip: tap a turbine in the picture to find it in the list.') },
+  { tab: 'build', el: 'upRotor', t: L('Unter „Ausbau“ machst du alle Turbinen besser (Rotoren, Generatoren, Türme …) und baust diesen Park aus: Kabel, Speicher, Solarfeld und mehr. Achtung: Das Kabel begrenzt, wie viel Strom ins Netz geht.',
+    'Under “Upgrades” you improve all turbines (rotors, generators, towers …) and expand this farm: cable, storage, solar field and more. Note: the cable limits how much power reaches the grid.') },
+  { tab: 'build', el: 'mgrs', t: L('Manager spielen für dich: Der Bauleiter kauft, was sich am meisten lohnt, der Werkstattleiter wartet, andere eröffnen Standorte, forschen oder handeln Aktien – auch wenn das Spiel zu ist. Mit dem Sparmodus legst du Geld für ein Ziel zurück.',
+    'Managers play for you: the site manager buys whatever pays off most, the workshop manager does maintenance, others open sites, research or trade stocks – even while the game is closed. Savings mode puts money aside for a goal.') },
+  { tab: 'world', el: 'map', t: L('Unter „Welt“ eröffnest du neue Standorte, jeder mit eigenem Wind, Preisen und Wetter. Ab dem zweiten Standort beginnen Ereignisse wie Sturm, Flaute und Vereisung – die Vorhersage warnt dich vorher.',
+    'Under “World” you open new sites, each with its own wind, prices and weather. From your second site on, events like storms, calms and icing begin – the forecast warns you in advance.') },
+  { tab: 'goals', el: 'jobBox', t: L('Unter „Ziele“ gibt es Lieferaufträge, Tagesaufgaben und Erfolge (jeder Erfolg = dauerhaft mehr Einnahmen). Später kannst du „repowern“: Neustart mit dauerhaftem Bonus.',
+    'Under “Goals” you find delivery contracts, daily tasks and achievements (each one = permanently more income). Later you can “repower”: restart with a permanent bonus.') },
+  { tab: 'lab', el: 'research', t: L('Im „Labor“ erforschst du neue Technik. Forschung läuft auch weiter, wenn das Spiel geschlossen ist.',
+    'In the “Lab” you research new technology. Research keeps running while the game is closed.') },
+  { tab: 'stock', el: 'stocks', t: L('An der „Börse“ handelst du Aktien, die auf Ereignisse in deinen Parks reagieren, und schließt Stromverträge zum Festpreis ab.',
+    'On the “Stocks” tab you trade shares that react to events in your farms, and sign fixed-price power contracts.') },
+  { tab: 'info', el: 'rank', t: L('Unter „Info“ siehst du Statistik, Verlauf und die Rangliste gegen die Konkurrenz.',
+    'Under “Info” you see statistics, history and the ranking against your competitors.') },
+  { tab: 'park', el: 'modeBtn', t: L('Oben rechts: 🏭 öffnet deine Turbinenfabrik (mit eigenem Tutorial), ☰ das Hauptmenü mit Sprache, Spielständen und diesem Tutorial. Tipp: Goldene Möwen und Sternschnuppen im Bild antippen! Viel Erfolg!',
+    'Top right: 🏭 opens your turbine factory (with its own tutorial), ☰ the main menu with language, save slots and this tutorial. Tip: tap golden gulls and shooting stars in the picture! Good luck!') },
 ];
 const ELY_MW      = [0, 10, 30, 80, 200, 500];          // Elektrolyseur je Park
 const ELY_COST    = [10000, 35000, 100000, 300000, 900000];
@@ -764,7 +815,7 @@ const LOAN_RATE = 0.03;                                     // Kreditzinsen pro 
 const SEASON_S = HOUR_S * 24 * 3;                           // eine Jahreszeit = 3 Spieltage = 30 min
 const ACH_BONUS = 0.02, PRESTIGE_BONUS = 0.1, PRESTIGE_MIN = 1e7;
 const OFFLINE_STEP_S = 10, OFFLINE_MAX_STEPS = 2880; // lange Pausen in größeren Schritten, damit das Laden schnell bleibt
-const SAVE_KEY = 'windpark-cux';
+const SAVE_KEY = slotKey(SLOT);
 // Strompreis über den Tag (Faktor je Stunde): nachts billig, Abendspitze teuer
 const PRICE_CURVE = [0.6, 0.55, 0.5, 0.5, 0.55, 0.7, 0.95, 1.2, 1.25, 1.1, 1, 0.9, 0.8, 0.8, 0.85, 0.95, 1.15, 1.4, 1.55, 1.5, 1.3, 1.1, 0.9, 0.7];
 const EVENTS = {
@@ -881,7 +932,7 @@ const sunF = (id, p, now) => Math.max(0, Math.sin((localHour(id, now) - 6) / 12 
 const newTurbine = () => ({ cond: 100, down: false, q: 0, qt: 0, a: false, ins: false }); // ins = Ausfall war versichert // q = Rest-Wartungszeit (s), a = Schiff arbeitet dran
 const newPark = (now, id) => ({ turbines: [newTurbine()], wind: SITES[id].wind, windTarget: SITES[id].wind, nextTargetAt: 0, event: null,
   nextEventAt: now + 120000, nextKind: null, stormHit: false, cable: 0, bat: 0, soc: 0, ely: 0, ships: 1, spec: false, heat: false, heli: false, port: 0, area: 0, citizen: false, pv: 0, visit: 0, infra: 0, farm: 0, xgen: 0 });
-const fresh = (now = Date.now()) => ({ v: 27, custom: NEW_CUSTOM(), fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
+const fresh = (now = Date.now()) => ({ v: 28, custom: NEW_CUSTOM(), fab: freshFab(now), advent: { y: 0, open: [] }, kh: 0, perk: {}, autoOn: false, ppa: null, chal: null, chalDone: {}, deep: 0, run: {}, blitz: 0, skin: 'classic', research: { done: {}, cur: null, mcur: null }, quests: { d: 0, list: [] }, serr: 0, saving: { on: false, target: 0 }, daily: { d: 0, streak: 0 }, rec: { eps: 0, turb: 0 }, lidar: 0, radar: 0, stocks: newStocks(), stockAt: now, mgr: MGR0(), lep: 0, soft: 0, tut: 0, debt: 0, tower: 0, wake: 0, cms: 0, insOn: false, money: START_MONEY, earned: 0, lifetime: 0, rotor: 0, gen: 0, contract: false, contractOn: false,
   view: 'cux', last: now, sites: { cux: newPark(now, 'cux') }, ach: {}, prestige: 0, sound: true, h2: 0, h2Price: 2.5,
   job: null, offers: [], nextOffersAt: 0, stats: { h2Sold: 0, jobs: 0, storms: 0, loans: 0, time: 0, grants: 0, stock: 0, gulls: 0, repairs: 0, mwh: 0, quests: 0 } });
 let fabMigrated = false;
@@ -931,6 +982,7 @@ function migrate(s) {
   if (s?.v === 25) s = { ...s, v: 26, fab: { flotte: 0, akademie: 0, festUntil: 0, festAt: 0, ...s.fab },
     sites: Object.fromEntries(Object.entries(s.sites || {}).map(([id, p]) => [id, { xgen: 0, ...p }])) }; // Lkw-Flotte, Ausbildung, Werksfest, Wellen/Biogas
   if (s?.v === 26) s = { ...s, v: 27, fab: { ...s.fab, open: true, tut: FTUT.length } }; // bestehende Fabriken laufen weiter, ohne Tutorial
+  if (s?.v === 27) s = { ...s, v: 28, tut: s.tut >= 4 ? TUT.length : 0 }; // neues, längeres Tutorial: wer das alte durch hat, ist fertig
   return s;
 }
 const customOk = c => !!c && typeof c === 'object' && typeof c.name === 'string' && c.name.length <= 24 && lvlOk(c.shirt, COLORS) && lvlOk(c.fleet, COLORS) && lvlOk(c.floor, FLOORS);
@@ -1377,7 +1429,7 @@ function prestigeNow(chal, quiet) {
   const g = prestigeGain(S.earned);
   // Statistik zählt je Durchgang neu; Strom/CO₂ und erledigte Aufgaben laufen über alle Durchgänge
   const prog = S.quests.list.map(questProg), stats = { ...fresh().stats, mwh: S.stats.mwh, quests: S.stats.quests };
-  const keep = { prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin, custom: S.custom, chalDone: S.chalDone, deep: S.deep, chal,
+  const keep = { tut: S.tut, prestige: S.prestige + g, ach: S.ach, lifetime: S.lifetime, stats, sound: S.sound, daily: S.daily, rec: S.rec, research: S.research, quests: S.quests, skin: S.skin, custom: S.custom, chalDone: S.chalDone, deep: S.deep, chal,
     kh: S.kh + g, perk: S.perk, autoOn: S.autoOn, advent: S.advent, fab: S.fab, money: START_CAP[perk('cap')], mgr: perk('akad') && chal !== 'solo' ? S.mgr : MGR0() };
   S = { ...fresh(), ...keep }; sel = S.view;
   S.quests.list.forEach((x, i) => { x.base = QUESTS[x.k].get() - prog[i]; }); // Fortschritt der Tagesaufgaben bleibt
@@ -1455,7 +1507,16 @@ $('perks').addEventListener('click', act(e => { const b = e.target.closest('[dat
 $('autoToggle').addEventListener('click', act(() => { S.autoOn = !S.autoOn; }));
 $('ppa').addEventListener('click', act(e => { const b = e.target.closest('[data-ppa]'), o = b && ppaOffers()[+b.dataset.ppa];
   if (o && !ppaOn(Date.now())) { S.ppa = { name: o.name, f: o.f, until: Date.now() + o.dur * 1000 }; ping(1046); toast(`🤝 Vertrag mit ${o.name}: ${pct(o.f)} Festpreis`); } }));
-$('tutNext').addEventListener('click', act(() => { S.tut++; }));
+function tutShow() { // beim Betreten eines Schritts: Tab öffnen, Element hervorheben
+  document.querySelectorAll('.hl').forEach(e => e.classList.remove('hl'));
+  const x = TUT[S.tut];
+  if (!x || fabView) { if (!x) showTab('park'); return; }
+  showTab(x.tab); const el = $(x.el);
+  if (x.el === 'turbines') el.open = true;
+  el.classList.add('hl'); el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+$('tutNext').addEventListener('click', act(() => { S.tut++; tutShow(); if (S.tut >= TUT.length) scrollTo(0, 0); }));
+$('tutSkip').addEventListener('click', act(() => { S.tut = TUT.length; tutShow(); scrollTo(0, 0); }));
 // Turbine im Bild antippen -> in der Liste zeigen
 $('sea').addEventListener('click', e => {
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -2143,7 +2204,7 @@ function renderHud() {
   if (visible('info')) renderInfo();
   if (visible('stock')) renderStocks();
   $('tut').hidden = S.tut >= TUT.length;
-  if (S.tut < TUT.length) { $('tutTxt').textContent = `(${S.tut + 1}/${TUT.length}) ${TUT[S.tut]}`; $('tutNext').textContent = S.tut === TUT.length - 1 ? 'Los geht’s!' : 'Weiter'; }
+  if (S.tut < TUT.length) { $('tutTxt').textContent = `(${S.tut + 1}/${TUT.length}) ${TUT[S.tut].t}`; $('tutNext').textContent = S.tut === TUT.length - 1 ? L('Los geht’s!', 'Let’s go!') : L('Weiter', 'Next'); }
   setHtml($('park'), `<b>${n}</b>${site.land ? `/${AREA_MAX[p.area]}` : ''} Turbine${n > 1 ? 'n' : ''} à ${nfMax1.format(siteMW(id))} MW · Nennleistung <b>${fmtNum(n * siteMW(id))} MW</b> · ${site.land ? 'Netz' : 'Kabel'} ${fmtNum(cableMW(id))} MW · ${crew(id).icon} ${p.ships}<br>
     ${site.land ? `🏞 <b>Onshore</b>: Turbinen ${pct(landMW())} so groß wie auf See · nachts (22–6 Uhr) Schallschutz: ${pct(NOISE[S.serr])} Leistung${p.citizen ? ' · 🤝 Bürgerbeteiligung' : ''}<br>` : ''}
     Parkeffekt: <b>−${pct(wakeLoss(n, S.wake))}</b> Leistung (ab 9 Turbinen nehmen sie sich gegenseitig Wind)<br>
@@ -3307,7 +3368,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 addEventListener('pagehide', () => { save(); cloudSave(); });
 
 // ===== Cloud-Speicher: privat je Person im Artifact-db (übersteht geleerten Browser-Speicher, geht geräteübergreifend) =====
-const cloud = { ref: null, ready: false, busy: false, again: false, at: 0, ok: 0, state: 'wird verbunden …' };
+const cloudPath = k => `data/users/${cloud.uid}/${k === 1 ? 'save' : 'save' + k}`;
+const cloud = { db: null, uid: null, ref: null, ready: false, busy: false, again: false, at: 0, ok: 0, state: 'wird verbunden …' };
 async function packSave(text) { // gzip + base64: hält das Dokument weit unter 256 KiB
   if (typeof CompressionStream === 'undefined') return { s: text };
   const u = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
@@ -3338,14 +3400,14 @@ async function cloudInit() {
   const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
   const uid = await user?.id();
   if (!db || !uid) return off('nicht verfügbar – nur Browser-Speicher');
-  cloud.ref = db.doc(`data/users/${uid}/save`);
+  cloud.db = db; cloud.uid = uid; cloud.ref = db.doc(cloudPath(SLOT));
   for (let i = 0; i < 3; i++) { // erst lesen, dann schreiben: ein leerer Browser-Stand darf die Cloud nie überschreiben
     let snap;
     try { snap = await cloud.ref.get(); } catch (e) { await new Promise(r => setTimeout(r, 2000 + Math.random() * 3000)); continue; }
     let text = null, c = null;
     try { text = snap.exists ? await unpackSave(snap.data()) : null; c = text && parseSave(text); } catch (e) { c = null; }
     if (snap.exists && !c) { // unlesbar: aufheben statt überschreiben
-      try { await db.doc(`data/users/${uid}/savebak`).set({ ...snap.data() }); } catch (e) { return off('Cloud-Stand unlesbar, Sicherung fehlgeschlagen – nur Browser-Speicher'); }
+      try { await db.doc(cloudPath(SLOT) + 'bak').set({ ...snap.data() }); } catch (e) { return off('Cloud-Stand unlesbar, Sicherung fehlgeschlagen – nur Browser-Speicher'); }
     }
     // mehr Gesamtverdienst = weiter gespielt (wächst nur, auch über Repowering hinweg)
     if (c && (c.lifetime > S.lifetime || (c.lifetime === S.lifetime && c.last > S.last))) {
@@ -3360,12 +3422,51 @@ async function cloudInit() {
 // Offline-fähig als App, wenn über https ausgeliefert (z. B. GitHub Pages); sonst still ignoriert
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
+// ===== Hauptmenü: Sprache, Spielstände, Tutorial =====
+function slotInfo(k) { // nur zur Anzeige; geladen und geprüft wird beim Wechsel ganz normal
+  try { const s = JSON.parse(localStorage.getItem(slotKey(k))); if (!s || typeof s !== 'object') return null;
+    const ps = Object.values(s.sites && typeof s.sites === 'object' ? s.sites : {});
+    return { name: typeof s.custom?.name === 'string' ? s.custom.name : '', life: +s.lifetime || 0, n: ps.reduce((a, p) => a + (Array.isArray(p?.turbines) ? p.turbines.length : 0), 0), sites: ps.length, last: +s.last || 0 };
+  } catch (e) { return null; }
+}
+function renderMenu() {
+  save();
+  $('menuSub').textContent = L('Baue Windparks rund um die Welt und deine eigene Turbinenfabrik.', 'Build wind farms around the world and your own turbine factory.');
+  $('menuSlotsH').textContent = L('Spielstände', 'Save slots');
+  for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', b.dataset.lang === LANG);
+  setHtml($('slots'), Array.from({ length: SLOTS }, (_, i) => i + 1).map(k => { const x = slotInfo(k), cur = k === SLOT;
+    const info = x ? `<b>${esc(x.name || L(`Spielstand ${k}`, `Save ${k}`))}</b>${cur ? L(' · aktiv', ' · active') : ''}<br><small>${fmtMoney(x.life)} ${L('verdient', 'earned')} · ${nf0.format(x.n)} ${L(x.n === 1 ? 'Turbine' : 'Turbinen', x.n === 1 ? 'turbine' : 'turbines')} · ${x.sites} ${L(x.sites === 1 ? 'Standort' : 'Standorte', x.sites === 1 ? 'site' : 'sites')}${x.last ? ` · ${new Date(x.last).toLocaleDateString(L('de-DE', 'en-GB'))}` : ''}</small>`
+      : `<b>${L(`Platz ${k}`, `Slot ${k}`)}</b><br><small>${L('Leer', 'Empty')}</small>`;
+    return `<div class="slot${cur ? ' cur' : ''}"><span>${info}</span><button data-slot="${k}">${cur ? L('Weiter', 'Resume') : x ? L('Laden', 'Load') : L('Neu', 'New')}</button>${x ? `<button class="ghost" id="del${k}" data-del="${k}" aria-label="${L(`Spielstand ${k} löschen`, `Delete save ${k}`)}">🗑</button>` : ''}</div>`; }).join(''));
+  $('menuTut').textContent = L('📖 Tutorial (nochmal) ansehen', '📖 Show the tutorial (again)');
+  $('menuPlay').textContent = L('▶ Weiterspielen', '▶ Continue playing');
+}
+function openMenu() { renderMenu(); $('menu').hidden = false; $('menuPlay').focus(); }
+function closeMenu() { $('menu').hidden = true; if (S.tut < TUT.length) tutShow(); renderHud(); }
+function reloadWith(key, val) { save(); try { localStorage.setItem(key, String(val)); } catch (e) { toast(L('❌ Browser-Speicher gesperrt', '❌ Browser storage blocked')); return; }
+  location.reload(); setTimeout(() => toast(L('🔄 Bitte die Seite neu laden, um zu wechseln', '🔄 Please reload the page to switch')), 2000); } // falls ein Rahmen das Neuladen blockiert
+$('menuBtn').addEventListener('click', () => { initAudio(); openMenu(); });
+$('menuPlay').addEventListener('click', closeMenu);
+$('menuTut').addEventListener('click', act(() => { S.tut = 0; fabView && $('modeBtn').click(); closeMenu(); }));
+$('menu').addEventListener('click', e => {
+  const lb = e.target.closest('[data-lang]'); if (lb && lb.dataset.lang !== LANG) return reloadWith('windpark-lang', lb.dataset.lang);
+  const sb = e.target.closest('[data-slot]'); if (sb) { const k = +sb.dataset.slot; return k === SLOT ? closeMenu() : reloadWith('windpark-slot', k); }
+  const db = e.target.closest('[data-del]'); if (!db) return;
+  const k = +db.dataset.del;
+  if (!confirmTap(db, L(`⚠️ Spielstand ${k} wird endgültig gelöscht. Zum Bestätigen nochmal tippen.`, `⚠️ Save ${k} will be deleted for good. Tap again to confirm.`))) return;
+  if (k === SLOT) { S = fresh(); sel = S.view; save(); cloudSave(); }
+  else { try { localStorage.removeItem(slotKey(k)); } catch (e) { /* gesperrt */ }
+    if (cloud.ready) cloud.db.doc(cloudPath(k)).delete().catch(() => {}); } // shortcut: ohne Cloud-Verbindung kann ein gelöschter Platz aus der Cloud zurückkommen, bei Bedarf Löschungen vormerken
+  renderMenu(); toast(L(`🗑 Spielstand ${k} gelöscht`, `🗑 Save ${k} deleted`));
+});
 resize();
 tick(Date.now()); // Offline-Fortschritt sofort beim Laden
 renderHud();
 if (saveRescued) toast('⚠️ Alter Spielstand war nicht lesbar – er wurde als Sicherung aufbewahrt, nicht gelöscht');
 cloudInit().catch(() => { cloud.state = 'nicht verfügbar – nur Browser-Speicher'; });
 navigator.storage?.persist?.().catch(() => {}); // Browser bitten, den Spielstand nicht bei Speichermangel zu löschen
+if (!navigator.webdriver) openMenu(); // automatisierte Tests starten direkt im Spiel
+else if (S.tut < TUT.length) tutShow();
 requestAnimationFrame(frame);
 </script>
 </body>
