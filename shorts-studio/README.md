@@ -121,6 +121,37 @@ auch für monetarisierte Videos frei). Jede Figur in der Story-JSON hat `piper_m
 (Tonhöhe, z. B. 1.25 = Roboter/Kind) und `piper_length` (Sprechtempo, größer = langsamer).
 Fehlen die Stimmen, fällt das Programm auf espeak-ng zurück – das klingt robotisch und ist nur ein Notbehelf.
 
+### Kostenlos und sehr natürlich: Chatterbox (lokal, MIT-Lizenz)
+
+Ist [Chatterbox](https://github.com/resemble-ai/chatterbox) installiert, spricht es automatisch statt Piper
+(ElevenLabs hat Vorrang, falls ein Key gesetzt ist). Kostenlos, auch für monetarisierte Videos.
+
+- **Stimmen:** Chatterbox klont jede Figur aus einer ~10-s-Sprachprobe. Ohne eigene Probe liest Piper
+  (CC0-Stimmen, vorher `python -m studio voices`) einen Satz in der Figurenstimme vor → `voices/refs/`.
+  Eigene Probe: WAV nach `voices/` legen und in der Story `"chatterbox_ref": "voices/juna.wav"` setzen
+  (nur deine eigene Stimme oder mit Erlaubnis!). `"chatterbox_exaggeration"`: 0.25 ruhig … 1.0 sehr dramatisch (Standard 0.5).
+- **Erster Start** lädt das Modell (~3 GB) von HuggingFace. Fertige Sätze landen in `output/tts-cache/`.
+- **Tempo:** gemessen auf 4 CPU-Kernen ca. 7× so lange wie die Sprechdauer; mit Grafikkarte deutlich schneller.
+- Chatterbox setzt ein unhörbares Wasserzeichen (Perth) – passt zur KI-Kennzeichnungspflicht.
+
+**Installation mit AMD-Grafikkarte (z. B. RX 7800 XT) unter Windows:**
+
+1. Aktuellen AMD-Software-Adrenalin-Treiber installieren.
+2. Eigenes venv mit **Python 3.12** (dafür baut AMD die Windows-Pakete).
+3. PyTorch für ROCm genau nach AMDs Anleitung installieren:
+   [rocm.docs.amd.com → Radeon → Windows → PyTorch via PIP](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html)
+   (unterstützte Karten: [Windows-Kompatibilität](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html), RX 7800 XT = gfx1101).
+4. Chatterbox **ohne** seine feste PyTorch-Version installieren (sonst wird AMDs PyTorch überschrieben):
+   ```
+   pip install --no-deps chatterbox-tts==0.1.7
+   pip install librosa==0.11.0 s3tokenizer transformers==5.2.0 diffusers==0.29.0 resemble-perth conformer==0.3.2 safetensors==0.5.3 pyloudnorm omegaconf
+   ```
+5. Prüfen: `python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"`
+   → `True AMD Radeon RX 7800 XT`. Bei `False` läuft Chatterbox auf der CPU (funktioniert, nur langsam).
+
+**Linux mit AMD:** PyTorch-ROCm-Pakete über den Auswahl-Assistenten auf [pytorch.org](https://pytorch.org/get-started/locally/)
+(ROCm wählen), danach Schritt 4. **Ohne GPU:** `pip install torch==2.6.0 torchaudio==2.6.0`, danach Schritt 4.
+
 ### Beste Qualität: ElevenLabs
 
 Steht `ELEVENLABS_API_KEY` in `.env`, spricht automatisch ElevenLabs (sonst Piper).

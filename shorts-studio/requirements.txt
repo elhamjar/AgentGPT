@@ -3,6 +3,7 @@ numpy>=1.26
 Pillow>=10.1
 requests>=2.31
 piper-tts>=1.3  # Sprecher; Stimmen: python -m studio voices
+# optional Chatterbox (bessere Stimme, braucht PyTorch): Installation siehe README, nicht über diese Datei
 # Dashboard
 streamlit>=1.40
 # YouTube-Upload

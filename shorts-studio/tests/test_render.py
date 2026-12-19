@@ -64,3 +64,30 @@ def test_elevenlabs_exact_words_and_cache(offline, monkeypatch):
     assert words[1][1] == pytest.approx(0.7) and words[1][2] == pytest.approx(1.2)
     assert len(narrator.load_wav(offline / "a.wav")) == narrator.SR  # 1 s at 24 kHz -> resampled
     assert len(calls) == 1  # second synth served from the cache, no credits spent
+
+
+def test_chatterbox_uses_reference_and_cache(offline, monkeypatch):
+    calls = []
+
+    class Fake:
+        sr = 24000
+
+        def generate(self, text, language_id, audio_prompt_path, exaggeration):
+            calls.append((language_id, audio_prompt_path, exaggeration))
+            return self
+
+        def squeeze(self, _):
+            return self
+
+        def numpy(self):
+            return np.zeros(self.sr // 2, np.float32)
+
+    ref = offline / "ref.wav"
+    narrator.write_wav(ref, np.zeros(narrator.SR, np.float32))
+    monkeypatch.setattr(narrator, "_chatterbox_model", lambda: Fake())
+    voice = {"chatterbox_ref": str(ref), "chatterbox_exaggeration": 0.7}
+    for _ in range(2):
+        words = narrator.synth("Hallo Welt", voice, offline / "a.wav", "chatterbox")
+    assert calls == [("de", str(ref), 0.7)]  # second line came from the cache
+    assert [w for w, _, _ in words] == ["Hallo", "Welt"]
+    assert len(narrator.load_wav(offline / "a.wav")) == narrator.SR // 2

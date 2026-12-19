@@ -47,6 +47,8 @@ dieser Seiten. Punkte mit **⚠ unsicher** vor dem Livegang in der jeweiligen Do
 | espeak-ng | GPL, kostenlos | verständlich, deutlich robotisch | **Fallback**, überall installierbar, viele Stimmvarianten (f1–f5, m1–m8) |
 | ElevenLabs | Starter ca. 5–6 $/Monat (kommerzielle Lizenz ab Starter, Free ohne) | sehr gut | beste Qualität, laufende Kosten, Cloud. ⚠ Preise variieren je Quelle. [Pricing](https://elevenlabs.io/pricing/api) |
 | OpenAI TTS | nutzungsbasiert | gut | nicht weiter geprüft; Cloud-Abhängigkeit |
+| **Chatterbox Multilingual** (Resemble AI) | MIT, kostenlos, lokal | ja (`de`) | sehr natürlich, Stimme aus ~10 s Probe klonbar, Emotionsregler; braucht PyTorch, schnell nur mit GPU. Hersteller nennt 63 % Präferenz ggü. ElevenLabs (eigene Angabe). [Modellseite](https://www.resemble.ai/learn/models/chatterbox-multilingual) |
+| Coqui XTTS-v2, F5-TTS, Fish Speech | Modelle **nicht kommerziell** | ja | für monetarisierte Videos ungeeignet |
 
 **Entscheidung:** `narrator.py` nutzt Piper, wenn `PIPER_MODEL` gesetzt ist, sonst espeak-ng, sonst
 eine stumme Spur (nur Tests). Jede Figur bekommt eigene espeak-Stimme/Tonhöhe; bei Piper optional
@@ -106,7 +108,7 @@ bestimmt Tempo und Tonart). Kein Fremdrecht, keine Claims. Wer eigene Musik hat,
 
 | Baustein | Gewählt | Upgrade-Pfad |
 |---|---|---|
-| Erzähler | Piper (thorsten) → espeak-ng | Kokoro/ElevenLabs, Whisper-Wortzeiten |
+| Erzähler | ElevenLabs (Key) → Chatterbox (lokal, kostenlos) → Piper (thorsten/kerstin) → espeak-ng | Whisper-Wortzeiten für Chatterbox/Piper |
 | Animation | prozedurales 2D in Pillow | Blender + CC0-Assets, Rhubarb Lip Sync |
 | Musik | eigene numpy-Komposition | eigene Tracks in `music/` |
 | YouTube | Data API, OAuth Desktop | Audit für öffentliche Uploads |

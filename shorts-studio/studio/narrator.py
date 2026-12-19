@@ -1,6 +1,8 @@
-"""Text-to-speech: ElevenLabs (if ELEVENLABS_API_KEY) -> Piper (voices/) -> espeak-ng -> silent track (tests)."""
+"""Text-to-speech: ElevenLabs (if key) -> Chatterbox (if installed) -> Piper (voices/) -> espeak-ng -> silent (tests)."""
 import base64
+import functools
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -19,11 +21,16 @@ DEFAULT_PIPER = ROOT / "voices" / "de_DE-thorsten-high.onnx"  # fetched by `pyth
 ELEVEN_URL = "https://api.elevenlabs.io/v1/text-to-speech/{}/with-timestamps"
 ELEVEN_RATE = 24000  # pcm_24000 works on every ElevenLabs plan; 44.1 kHz PCM needs a higher tier
 ELEVEN_DEFAULT_VOICE = "JBFqnCBsd6RMkjVDRZzb"  # premade voice "George"
+# ~10 s of varied German speech: Piper reads it once per character, Chatterbox clones that timbre
+REFERENCE_TEXT = ("Hallo! Schön, dass du da bist. Heute erzähle ich dir eine Geschichte vom Meer, vom Wind "
+                  "und von einem alten Leuchtturm, der plötzlich wieder zu leuchten beginnt.")
 
 
 def engine() -> str:
     if os.environ.get("ELEVENLABS_API_KEY"):
         return "elevenlabs"
+    if importlib.util.find_spec("chatterbox"):
+        return "chatterbox"
     model = ROOT / (os.environ.get("PIPER_MODEL") or DEFAULT_PIPER)
     if model.exists() and shutil.which("piper"):
         return "piper"
@@ -39,6 +46,9 @@ def synth(text: str, voice: dict, wav_path, engine_name=None) -> list:
     words = text.split()
     if engine_name == "elevenlabs":
         return _elevenlabs(text, voice, wav_path)
+    if engine_name == "chatterbox":
+        _chatterbox(text, voice, wav_path)
+        return _timings(words, load_wav(wav_path))
     if engine_name == "piper":
         model = ROOT / (voice.get("piper_model") or "-")
         if not model.is_file():
@@ -78,6 +88,40 @@ def _elevenlabs(text, voice, wav_path):
         f.setframerate(ELEVEN_RATE)
         f.writeframes(base64.b64decode(data["audio_base64"]))
     return _aligned_words(data["alignment"])
+
+
+@functools.lru_cache(maxsize=1)
+def _chatterbox_model():
+    import torch
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+    # ROCm builds (AMD Radeon) report their GPU through torch.cuda as well
+    return ChatterboxMultilingualTTS.from_pretrained(device="cuda" if torch.cuda.is_available() else "cpu")
+
+
+def _chatterbox(text, voice, wav_path):
+    ref = ROOT / voice["chatterbox_ref"] if voice.get("chatterbox_ref") else _piper_reference(voice)
+    exaggeration = float(voice.get("chatterbox_exaggeration", 0.5))
+    key = hashlib.sha1((ref.read_bytes() if ref else b"") + f"|{exaggeration}|{text}".encode()).hexdigest()
+    cache = out_dir() / "tts-cache" / f"cb-{key}.wav"  # sampling is random: cache keeps re-renders identical and fast
+    if not cache.exists():
+        model = _chatterbox_model()
+        # shortcut: German only; pass story["language"] through once stories in other languages exist
+        wav = model.generate(text, language_id="de", audio_prompt_path=str(ref) if ref else None, exaggeration=exaggeration)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        write_wav(cache, wav.squeeze(0).numpy(), rate=model.sr)
+    shutil.copyfile(cache, wav_path)
+
+
+def _piper_reference(voice):
+    """Character's Piper voice reading REFERENCE_TEXT (CC0 voices), or None -> Chatterbox's built-in voice."""
+    if not shutil.which("piper") or not DEFAULT_PIPER.exists():
+        return None
+    settings = {k: voice[k] for k in ("piper_model", "piper_pitch", "piper_length") if k in voice}
+    ref = ROOT / "voices" / "refs" / (hashlib.sha1(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:12] + ".wav")
+    if not ref.exists():
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        synth(REFERENCE_TEXT, settings, ref, "piper")
+    return ref
 
 
 def _aligned_words(al):
@@ -126,9 +170,9 @@ def load_wav(path, speed=1.0) -> np.ndarray:
     return data
 
 
-def write_wav(path, samples):
+def write_wav(path, samples, rate=SR):
     with wave.open(str(path), "wb") as f:
         f.setnchannels(1)
         f.setsampwidth(2)
-        f.setframerate(SR)
+        f.setframerate(rate)
         f.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
