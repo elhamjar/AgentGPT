@@ -1,4 +1,7 @@
-"""Text-to-speech: Piper (voices/ or PIPER_MODEL) -> espeak-ng -> silent track (tests)."""
+"""Text-to-speech: ElevenLabs (if ELEVENLABS_API_KEY) -> Piper (voices/) -> espeak-ng -> silent track (tests)."""
+import base64
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -6,15 +9,21 @@ import wave
 from pathlib import Path
 
 import numpy as np
+import requests
 
-from . import ROOT
+from . import ROOT, out_dir
 
 SR = 44100
 SILENT_WORD_S = 0.38
 DEFAULT_PIPER = ROOT / "voices" / "de_DE-thorsten-high.onnx"  # fetched by `python -m studio voices`
+ELEVEN_URL = "https://api.elevenlabs.io/v1/text-to-speech/{}/with-timestamps"
+ELEVEN_RATE = 24000  # pcm_24000 works on every ElevenLabs plan; 44.1 kHz PCM needs a higher tier
+ELEVEN_DEFAULT_VOICE = "JBFqnCBsd6RMkjVDRZzb"  # premade voice "George"
 
 
 def engine() -> str:
+    if os.environ.get("ELEVENLABS_API_KEY"):
+        return "elevenlabs"
     model = ROOT / (os.environ.get("PIPER_MODEL") or DEFAULT_PIPER)
     if model.exists() and shutil.which("piper"):
         return "piper"
@@ -28,6 +37,8 @@ def synth(text: str, voice: dict, wav_path, engine_name=None) -> list:
     engine_name = engine_name or engine()
     wav_path = Path(wav_path)
     words = text.split()
+    if engine_name == "elevenlabs":
+        return _elevenlabs(text, voice, wav_path)
     if engine_name == "piper":
         model = ROOT / (voice.get("piper_model") or "-")
         if not model.is_file():
@@ -43,6 +54,46 @@ def synth(text: str, voice: dict, wav_path, engine_name=None) -> list:
     else:
         write_wav(wav_path, np.zeros(int(len(words) * SILENT_WORD_S * SR), np.float32))
     return _timings(words, load_wav(wav_path))
+
+
+def _elevenlabs(text, voice, wav_path):
+    voice_id = voice.get("elevenlabs_voice") or ELEVEN_DEFAULT_VOICE
+    model = os.environ.get("ELEVENLABS_MODEL") or "eleven_v3"
+    # cache: re-rendering after a visual tweak must not spend credits again
+    cache = out_dir() / "tts-cache" / (hashlib.sha1(f"{model}|{voice_id}|{text}".encode()).hexdigest() + ".json")
+    if cache.exists():
+        data = json.loads(cache.read_text())
+    else:
+        r = requests.post(ELEVEN_URL.format(voice_id), params={"output_format": f"pcm_{ELEVEN_RATE}"},
+                          headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"]},
+                          json={"text": text, "model_id": model}, timeout=180)
+        if r.status_code != 200:
+            raise RuntimeError(f"ElevenLabs {r.status_code} (Stimme {voice_id}): {r.text[:300]}")
+        data = r.json()
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({k: data[k] for k in ("audio_base64", "alignment")}))
+    with wave.open(str(wav_path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(ELEVEN_RATE)
+        f.writeframes(base64.b64decode(data["audio_base64"]))
+    return _aligned_words(data["alignment"])
+
+
+def _aligned_words(al):
+    """ElevenLabs character timestamps -> [(word, start_s, end_s)] (exact, unlike _timings)."""
+    words, cur, start, end = [], "", 0.0, 0.0
+    for ch, s, e in zip(al["characters"], al["character_start_times_seconds"], al["character_end_times_seconds"]):
+        if ch.isspace():
+            if cur:
+                words.append((cur, start, end))
+            cur = ""
+            continue
+        start = s if not cur else start
+        cur, end = cur + ch, e
+    if cur:
+        words.append((cur, start, end))
+    return words
 
 
 def _run(cmd, text):

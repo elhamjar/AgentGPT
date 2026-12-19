@@ -25,7 +25,7 @@ Stand: 19.12.2026 · ✅ = erledigt · ⬜ = offen · 🔑 = braucht deine Konte
 - [x] Scheduler mit Schutz vor Doppel-Posts, garantierter Abstimmungszeit bei verpassten Terminen
 - [x] Viral-Score (Views/Stunde relativ zum eigenen Median × Engagement)
 - [x] Dashboard: Termine, Captions bearbeiten, Abstimmung, manuelle Entscheidung, Analyse
-- [x] Testmodus ohne Konten (`PUBLISH_DRY_RUN=1`), 26 automatische Tests
+- [x] Testmodus ohne Konten (`PUBLISH_DRY_RUN=1`), 28 automatische Tests
 - [x] Geprüft: alle 7 Episoden gerendert (44–52 s), ffprobe ok, End-to-End-Probelauf (Kommentare „B“ → Teil 2B gepostet)
 
 ## Phase 2 – Livegang 🔑
@@ -36,7 +36,7 @@ Stand: 19.12.2026 · ✅ = erledigt · ⬜ = offen · 🔑 = braucht deine Konte
 - [ ] 🔑 YouTube-API-Audit beantragen (sonst sind Uploads privat)
 - [ ] 🔑 TikTok-Audit beantragen (sonst nur `SELF_ONLY`) – oder dauerhaft `TIKTOK_MODE=inbox`
 - [x] Piper als Standard-Sprecher: `python -m studio voices` lädt thorsten (m) + kerstin (w), beide CC0; Figuren per Tonhöhe unterscheidbar
-- [ ] Noch natürlichere Stimmen prüfen (z. B. ElevenLabs oder Azure Speech, kostenpflichtig bzw. mit API-Key)
+- [x] ElevenLabs als Sprecher (eine Stimme pro Figur, exakte Wort-Zeiten, Cache gegen doppelte Kosten)
 - [ ] Erster echter Post je Plattform einzeln, Fehlertexte prüfen (⚠-Punkte in research.md: `is_aigc`-Feld, Instagram-Host, Quota)
 - [ ] Unter Windows testen (Pfade, Schriften, espeak-ng im PATH, Aufgabenplanung)
 
@@ -45,7 +45,7 @@ Stand: 19.12.2026 · ✅ = erledigt · ⬜ = offen · 🔑 = braucht deine Konte
 - [ ] Blender-Pipeline (headless `blender -b`) mit Figuren/Kulissen aus CC0-Quellen (Kenney, Quaternius, Poly Haven)
 - [ ] blendswap: nur Modelle mit **CC-0** oder **CC-BY** (dann Namensnennung) – jede Quelle in `CREDITS.md` mit Link und Lizenz
 - [ ] Lippensynchron per Rhubarb Lip Sync statt Lautstärke-Mund
-- [ ] Wort-Zeiten per Whisper-Alignment statt Schätzung (exaktere Untertitel)
+- [ ] Wort-Zeiten per Whisper-Alignment statt Schätzung, wenn mit Piper gerendert wird (mit ElevenLabs bereits exakt)
 - [ ] Soundeffekte (Wellen, Donner, Schritte), Szenenübergänge
 - [ ] Mehr Figurentypen und Kulissen für neue Geschichten
 

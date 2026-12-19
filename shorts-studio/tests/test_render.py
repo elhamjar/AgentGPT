@@ -39,3 +39,28 @@ def test_load_wav_speed_shifts_pitch(tmp_path):
     assert abs(len(fast) - narrator.SR / 1.25) < 2  # 25 % shorter -> 25 % higher
     peak_hz = np.argmax(np.abs(np.fft.rfft(fast))) * narrator.SR / len(fast)
     assert abs(peak_hz - 275) < 3
+
+
+def test_elevenlabs_exact_words_and_cache(offline, monkeypatch):
+    import base64
+    calls = []
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            text = "Hallo  Welt!"
+            return {"audio_base64": base64.b64encode(np.zeros(narrator.ELEVEN_RATE, "<i2").tobytes()).decode(),
+                    "alignment": {"characters": list(text),
+                                  "character_start_times_seconds": [i * 0.1 for i in range(len(text))],
+                                  "character_end_times_seconds": [i * 0.1 + 0.1 for i in range(len(text))]}}
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test")
+    monkeypatch.setattr(narrator.requests, "post", lambda *a, **k: calls.append(k) or Resp())
+    assert narrator.engine() == "elevenlabs"
+    for _ in range(2):
+        words = narrator.synth("Hallo  Welt!", {"elevenlabs_voice": "v1"}, offline / "a.wav")
+    assert [w for w, _, _ in words] == ["Hallo", "Welt!"]
+    assert words[1][1] == pytest.approx(0.7) and words[1][2] == pytest.approx(1.2)
+    assert len(narrator.load_wav(offline / "a.wav")) == narrator.SR  # 1 s at 24 kHz -> resampled
+    assert len(calls) == 1  # second synth served from the cache, no credits spent

@@ -132,10 +132,11 @@ def build(story, episode_id, platform, next_release: str | None = None) -> dict
 
 # studio/narrator.py
 SR = 44100
-def engine() -> str                # "piper" | "espeak" | "silent"
+def engine() -> str                # "elevenlabs" (Key gesetzt) | "piper" | "espeak" | "silent"
 def synth(text, voice: dict, wav_path, engine=None) -> list[tuple[str, float, float]]
 #   schreibt wav, liefert (wort, start_s, ende_s)
-def load_wav(path) -> np.ndarray   # float32 mono, SR
+def load_wav(path, speed=1.0) -> np.ndarray   # float32 mono, SR; speed > 1 = schneller + höher
+# voice-Felder je Figur: elevenlabs_voice | piper_model, piper_pitch, piper_length | espeak, pitch, speed
 
 # studio/music.py
 def make(seconds, mood, seed=0) -> np.ndarray        # float32 mono, SR

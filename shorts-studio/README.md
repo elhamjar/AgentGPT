@@ -121,6 +121,19 @@ auch für monetarisierte Videos frei). Jede Figur in der Story-JSON hat `piper_m
 (Tonhöhe, z. B. 1.25 = Roboter/Kind) und `piper_length` (Sprechtempo, größer = langsamer).
 Fehlen die Stimmen, fällt das Programm auf espeak-ng zurück – das klingt robotisch und ist nur ein Notbehelf.
 
+### Beste Qualität: ElevenLabs
+
+Steht `ELEVENLABS_API_KEY` in `.env`, spricht automatisch ElevenLabs (sonst Piper).
+
+- **Stimmen:** jede Figur hat in der Story-JSON eine `elevenlabs_voice` (Voice-ID). Voreingestellt sind
+  ElevenLabs-Standardstimmen: Erzähler George, Juna Jessica, Bolt Charlie, Lumi Laura, Nebelmann Brian,
+  Kasimir Roger. Andere Stimme: in ElevenLabs unter *Voices* die ID kopieren (für echtes Deutsch ohne
+  Akzent eine deutsche Stimme aus der *Voice Library* zu „My Voices“ hinzufügen) und eintragen.
+- **Untertitel:** ElevenLabs liefert die Zeit jedes Buchstabens mit – die Wort-Untertitel sind damit exakt.
+- **Kosten:** ca. 1 Credit pro Zeichen. Die Möwenstein-Geschichte hat rund 4.400 Zeichen (alle 7 Folgen).
+  Jede Antwort wird in `output/tts-cache/` gespeichert: neu rendern kostet nichts, nur geänderter Text.
+- **Lizenz:** Für monetarisierte Videos brauchst du einen bezahlten Plan (im Gratis-Plan keine kommerzielle Nutzung).
+
 ## Eigene Musik / eigene Geschichten
 
 - **Musik:** eigene Tracks (mp3/wav/ogg/flac/m4a, nur mit passender Lizenz!) in `music/` legen – jede Episode
