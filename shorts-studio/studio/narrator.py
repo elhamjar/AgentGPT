@@ -92,8 +92,12 @@ def _elevenlabs(text, voice, wav_path):
 
 @functools.lru_cache(maxsize=1)
 def _chatterbox_model():
-    import torch
-    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+    try:
+        import torch
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+    except ImportError as e:  # chatterbox is installed with --no-deps, so a missing helper package shows up here
+        raise RuntimeError(f"Chatterbox ist unvollständig installiert: Paket '{e.name}' fehlt. "
+                           "Siehe README, Abschnitt Chatterbox, Schritt 4.") from e
     # ROCm builds (AMD Radeon) report their GPU through torch.cuda as well
     return ChatterboxMultilingualTTS.from_pretrained(device="cuda" if torch.cuda.is_available() else "cpu")
 
