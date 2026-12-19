@@ -30,3 +30,12 @@ def test_render_smoke(story, tmp_path):
     assert any(s["codec_type"] == "audio" for s in probe["streams"])
     assert 1.8 <= float(probe["format"]["duration"]) <= 2.3
     assert not list(tmp_path.glob("*.part"))
+
+
+def test_load_wav_speed_shifts_pitch(tmp_path):
+    t = np.arange(narrator.SR) / narrator.SR
+    narrator.write_wav(tmp_path / "a.wav", 0.5 * np.sin(2 * np.pi * 220 * t))
+    fast = narrator.load_wav(tmp_path / "a.wav", speed=1.25)
+    assert abs(len(fast) - narrator.SR / 1.25) < 2  # 25 % shorter -> 25 % higher
+    peak_hz = np.argmax(np.abs(np.fft.rfft(fast))) * narrator.SR / len(fast)
+    assert abs(peak_hz - 275) < 3

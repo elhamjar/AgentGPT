@@ -7,5 +7,6 @@ tokens/
 client_secret*.json
 voices/
 __pycache__/
+.venv/
 .pytest_cache/
 !.env.example

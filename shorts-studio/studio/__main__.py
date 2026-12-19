@@ -1,4 +1,4 @@
-"""CLI: python -m studio <render|schedule|run|dashboard|auth|story-new> ..."""
+"""CLI: python -m studio <render|schedule|run|dashboard|voices|auth|story-new> ..."""
 import argparse
 import subprocess
 import sys
@@ -24,6 +24,7 @@ def main(argv=None):
     u = sub.add_parser("run", help="Scheduler starten (postet zu den Release-Zeiten)")
     u.add_argument("--once", action="store_true", help="nur ein Durchlauf")
     sub.add_parser("dashboard", help="Dashboard im Browser öffnen")
+    sub.add_parser("voices", help="Piper-Stimmen (CC0) nach voices/ laden")
     a = sub.add_parser("auth", help="einmalige Anmeldung bei einer Plattform")
     a.add_argument("platform", choices=["youtube", "tiktok"])
     g = sub.add_parser("story-new", help="neue Geschichte per LLM erzeugen (optional)")
@@ -49,6 +50,20 @@ def main(argv=None):
             scheduler.loop(con)
     elif args.cmd == "dashboard":
         return subprocess.call([sys.executable, "-m", "streamlit", "run", str(Path(__file__).with_name("app.py"))], cwd=ROOT)
+    elif args.cmd == "voices":
+        import urllib.request
+        for name in ("de_DE-thorsten-high", "de_DE-kerstin-low"):  # both CC0, used by stories/moewenstein.json
+            lang, speaker, quality = name.split("-")
+            for ext in (".onnx", ".onnx.json"):
+                dest = ROOT / "voices" / (name + ext)
+                if not dest.exists():
+                    dest.parent.mkdir(exist_ok=True)
+                    print("Lade", dest.name, "...", flush=True)
+                    url = f"https://huggingface.co/rhasspy/piper-voices/resolve/main/{lang[:2]}/{lang}/{speaker}/{quality}/{name}{ext}"
+                    part = dest.parent / (dest.name + ".part")  # no half-downloaded model if interrupted
+                    urllib.request.urlretrieve(url, part)
+                    part.rename(dest)
+        print("Stimmen bereit in voices/.")
     elif args.cmd == "auth":
         from .publish import tiktok, youtube
         (youtube if args.platform == "youtube" else tiktok).auth()

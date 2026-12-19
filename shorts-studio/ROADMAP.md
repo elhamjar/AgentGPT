@@ -35,7 +35,8 @@ Stand: 19.12.2026 · ✅ = erledigt · ⬜ = offen · 🔑 = braucht deine Konte
 - [ ] 🔑 TikTok-Developer-App (Login Kit + Content Posting), `python -m studio auth tiktok`
 - [ ] 🔑 YouTube-API-Audit beantragen (sonst sind Uploads privat)
 - [ ] 🔑 TikTok-Audit beantragen (sonst nur `SELF_ONLY`) – oder dauerhaft `TIKTOK_MODE=inbox`
-- [ ] Piper-Stimme `de_DE-thorsten-medium` laden und `PIPER_MODEL` setzen (deutlich bessere Stimme)
+- [x] Piper als Standard-Sprecher: `python -m studio voices` lädt thorsten (m) + kerstin (w), beide CC0; Figuren per Tonhöhe unterscheidbar
+- [ ] Noch natürlichere Stimmen prüfen (z. B. ElevenLabs oder Azure Speech, kostenpflichtig bzw. mit API-Key)
 - [ ] Erster echter Post je Plattform einzeln, Fehlertexte prüfen (⚠-Punkte in research.md: `is_aigc`-Feld, Instagram-Host, Quota)
 - [ ] Unter Windows testen (Pfade, Schriften, espeak-ng im PATH, Aufgabenplanung)
 

@@ -22,9 +22,9 @@ Mitgeliefert: die Geschichte **„Das Licht von Möwenstein“** (3 Ebenen, 7 Ep
 |---|---|---|
 | Python ≥ 3.10 | [python.org](https://www.python.org/downloads/) („Add python.exe to PATH“ anhaken) | `sudo apt install python3 python3-venv` |
 | ffmpeg | `winget install Gyan.FFmpeg` | `sudo apt install ffmpeg` |
-| espeak-ng (Stimme) | MSI von [github.com/espeak-ng/espeak-ng/releases](https://github.com/espeak-ng/espeak-ng/releases), danach `C:\Program Files\eSpeak NG` zum PATH hinzufügen | `sudo apt install espeak-ng` |
+| espeak-ng (nur Notbehelf, optional) | MSI von [github.com/espeak-ng/espeak-ng/releases](https://github.com/espeak-ng/espeak-ng/releases), danach `C:\Program Files\eSpeak NG` zum PATH hinzufügen | `sudo apt install espeak-ng` |
 
-Prüfen: `ffmpeg -version` und `espeak-ng --version` müssen in einem **neuen** Terminal funktionieren.
+Prüfen: `ffmpeg -version` muss in einem **neuen** Terminal funktionieren.
 
 ### 2. Projekt einrichten
 
@@ -33,6 +33,7 @@ cd shorts-studio
 python -m venv .venv
 # Windows:  .venv\Scripts\activate      Linux:  source .venv/bin/activate
 pip install -r requirements.txt
+python -m studio voices         # Sprecher-Stimmen laden (einmalig, ~170 MB)
 copy .env.example .env        # Linux: cp .env.example .env
 ```
 
@@ -106,16 +107,19 @@ mit Token in `.env`, TikTok eine Developer-App. Danach `PUBLISH_DRY_RUN=0`.
 ⚠️ Ohne Freigabe (Audit) der jeweiligen Plattform sind neue Uploads bei YouTube **privat** und bei
 TikTok **nur für dich sichtbar**. Das liegt an den Plattform-Regeln, nicht am Programm.
 
-## Bessere Stimme (optional): Piper
+## Stimmen: Piper
 
-espeak-ng klingt robotisch. Deutlich natürlicher ist [Piper](https://github.com/OHF-Voice/piper1-gpl)
-mit der deutschen Stimme „thorsten“:
+Gesprochen wird mit [Piper](https://github.com/OHF-Voice/piper1-gpl) (kommt mit `requirements.txt`).
+Die Stimmen lädst du einmalig:
 
-1. `pip install piper-tts` (stellt den Befehl `piper` bereit)
-2. `de_DE-thorsten-medium.onnx` **und** `.onnx.json` von
-   [huggingface.co/rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE/thorsten/medium)
-   in den Ordner `voices/` laden
-3. In `.env`: `PIPER_MODEL=voices/de_DE-thorsten-medium.onnx`, dann neu rendern
+```
+python -m studio voices
+```
+
+Das lädt „thorsten“ (männlich) und „kerstin“ (weiblich) nach `voices/` (ca. 180 MB, beide **CC0**, also
+auch für monetarisierte Videos frei). Jede Figur in der Story-JSON hat `piper_model`, `piper_pitch`
+(Tonhöhe, z. B. 1.25 = Roboter/Kind) und `piper_length` (Sprechtempo, größer = langsamer).
+Fehlen die Stimmen, fällt das Programm auf espeak-ng zurück – das klingt robotisch und ist nur ein Notbehelf.
 
 ## Eigene Musik / eigene Geschichten
 

@@ -1,4 +1,4 @@
-"""Text-to-speech: Piper (if PIPER_MODEL is set) -> espeak-ng -> silent track (tests)."""
+"""Text-to-speech: Piper (voices/ or PIPER_MODEL) -> espeak-ng -> silent track (tests)."""
 import os
 import shutil
 import subprocess
@@ -7,13 +7,16 @@ from pathlib import Path
 
 import numpy as np
 
+from . import ROOT
+
 SR = 44100
 SILENT_WORD_S = 0.38
+DEFAULT_PIPER = ROOT / "voices" / "de_DE-thorsten-high.onnx"  # fetched by `python -m studio voices`
 
 
 def engine() -> str:
-    model = os.environ.get("PIPER_MODEL")
-    if model and Path(model).exists() and shutil.which("piper"):
+    model = ROOT / (os.environ.get("PIPER_MODEL") or DEFAULT_PIPER)
+    if model.exists() and shutil.which("piper"):
         return "piper"
     if shutil.which("espeak-ng"):
         return "espeak"
@@ -26,8 +29,14 @@ def synth(text: str, voice: dict, wav_path, engine_name=None) -> list:
     wav_path = Path(wav_path)
     words = text.split()
     if engine_name == "piper":
-        model = voice.get("piper_model") or os.environ["PIPER_MODEL"]
-        _run(["piper", "-m", model, "-f", str(wav_path)], text)
+        model = ROOT / (voice.get("piper_model") or "-")
+        if not model.is_file():
+            model = ROOT / (os.environ.get("PIPER_MODEL") or DEFAULT_PIPER)
+        pitch = float(voice.get("piper_pitch", 1.0))
+        # stretch by `pitch`, then play back `pitch` times faster: tempo stays, pitch moves (cartoon voices)
+        _run(["piper", "-m", str(model), "-f", str(wav_path), "--length-scale", str(voice.get("piper_length", 1.0) * pitch)], text)
+        if pitch != 1.0:
+            write_wav(wav_path, load_wav(wav_path, speed=pitch))
     elif engine_name == "espeak":
         _run(["espeak-ng", "-b", "1", "-v", voice.get("espeak", "de"), "-p", str(voice.get("pitch", 50)),
               "-s", str(voice.get("speed", 160)), "-w", str(wav_path), "--stdin"], text)
@@ -51,10 +60,10 @@ def _timings(words, samples):
     return [(w, float(edges[i]), float(edges[i + 1])) for i, w in enumerate(words)]
 
 
-def load_wav(path) -> np.ndarray:
-    """16-bit PCM wav -> float32 mono at SR."""
+def load_wav(path, speed=1.0) -> np.ndarray:
+    """16-bit PCM wav -> float32 mono at SR (speed > 1 plays faster and higher)."""
     with wave.open(str(path), "rb") as f:
-        rate, channels, width = f.getframerate(), f.getnchannels(), f.getsampwidth()
+        rate, channels, width = f.getframerate() * speed, f.getnchannels(), f.getsampwidth()
         raw = f.readframes(f.getnframes())
     if width != 2:
         raise ValueError(f"{path}: nur 16-bit PCM wird unterstützt")
