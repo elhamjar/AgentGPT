@@ -1,19 +1,21 @@
 from studio import votes
 
-OPTIONS = {"A": {"label": "Lumi befreien", "next": "x"}, "B": {"label": "Dem Nebelmann zuhören", "next": "y"}}
+OPTIONS = {"A": {"label": "Free Lumi", "next": "x"}, "B": {"label": "Trust the Fog Man", "next": "y"}}
 
 
 def test_parse_variants():
     for text, expected in [
         ("A", "A"), ("b", "B"), ("B!!!", "B"), ("a) weil Lumi süß ist", "A"), ("Option B", "B"),
-        ("Team a 💪", "A"), ("🅰️", "A"), ("🅱", "B"), ("Ich bin für B", "B"), ("lumi befreien!!", "A"),
-        ("Plan B natürlich", "B"),
+        ("Team a 💪", "A"), ("🅰️", "A"), ("🅱", "B"), ("Ich bin für B", "B"), ("free lumi!!", "A"),
+        ("Plan B natürlich", "B"), ("Definitely A", "A"), ("A is better", "A"), ("A because June is brave", "A"),
+        ("I vote b", "B"), ("Team B all the way", "B"), ("pick a side? B!", "B"), ("trust the fog man", "B"),
     ]:
         assert votes.parse(text, OPTIONS) == expected, text
 
 
 def test_ambiguous_or_no_vote():
-    for text in ["A oder B?", "Was für eine Geschichte", "a lot of fun", "Ich bin für A, nicht B", ""]:
+    for text in ["A oder B?", "Was für eine Geschichte", "a lot of fun", "Ich bin für A, nicht B", "",
+                 "A great story!", "A lot of fun", "A or B?", "I'd choose a different ending", "What a twist", "A and B"]:
         assert votes.parse(text, OPTIONS) is None, text
 
 

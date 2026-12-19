@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT))
 
 from studio import story as story_mod  # noqa: E402
 
-STORY_PATH = ROOT / "stories" / "moewenstein.json"
+STORY_PATH = ROOT / "stories" / "gullrock.json"
 
 
 @pytest.fixture

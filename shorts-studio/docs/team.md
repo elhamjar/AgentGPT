@@ -10,7 +10,7 @@ Urteilsvermögen die Aufgabe braucht.
 |---|---|---|---|---|
 | 1 | **CEO / Architektur** | groß | Verträge, Arbeitsteilung, Integration, Abnahme | `docs/architecture.md`, `studio/__init__.py` |
 | 2 | **Recherche** | mittel | Plattform-APIs, Limits, Audits, TTS, Animation, Musik, Hooks, Postzeiten, Recht | `docs/research.md` |
-| 3 | **Autor / Story** | groß | verzweigte Geschichte mit Hooks und Entscheidungen, Story-Format und Prüfung, optionaler Generator | `stories/moewenstein.json`, `studio/story.py` |
+| 3 | **Autor / Story** | groß | verzweigte Geschichte mit Hooks und Entscheidungen, Story-Format und Prüfung, optionaler Generator | `stories/gullrock.json`, `studio/story.py` |
 | 4 | **Animation & Ton** | groß | Figuren, Kulissen, Untertitel, Endkarten, Erzähler, Musik, Rendern | `studio/animate.py`, `studio/narrator.py`, `studio/music.py`, `studio/render.py` |
 | 5 | **Publishing** | mittel | Uploader und Kommentare/Statistiken je Plattform, Login-Abläufe | `studio/publish/*` |
 | 6 | **Backend** | mittel | Datenbank, Scheduler, Abstimmung, Captions, Viral-Score, Dashboard, CLI | `studio/db.py`, `studio/scheduler.py`, `studio/votes.py`, `studio/captions.py`, `studio/analytics.py`, `studio/app.py`, `studio/__main__.py` |

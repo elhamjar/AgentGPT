@@ -88,6 +88,6 @@ def test_chatterbox_uses_reference_and_cache(offline, monkeypatch):
     voice = {"chatterbox_ref": str(ref), "chatterbox_exaggeration": 0.7}
     for _ in range(2):
         words = narrator.synth("Hallo Welt", voice, offline / "a.wav", "chatterbox")
-    assert calls == [("de", str(ref), 0.7)]  # second line came from the cache
+    assert calls == [("en", str(ref), 0.7)]  # second line came from the cache
     assert [w for w, _, _ in words] == ["Hallo", "Welt"]
     assert len(narrator.load_wav(offline / "a.wav")) == narrator.SR // 2

@@ -24,7 +24,7 @@ def main(argv=None):
     u = sub.add_parser("run", help="Scheduler starten (postet zu den Release-Zeiten)")
     u.add_argument("--once", action="store_true", help="nur ein Durchlauf")
     sub.add_parser("dashboard", help="Dashboard im Browser öffnen")
-    sub.add_parser("voices", help="Piper-Stimmen (CC0) nach voices/ laden")
+    sub.add_parser("voices", help="englische Piper-Stimmen (Public Domain) nach voices/ laden")
     a = sub.add_parser("auth", help="einmalige Anmeldung bei einer Plattform")
     a.add_argument("platform", choices=["youtube", "tiktok"])
     g = sub.add_parser("story-new", help="neue Geschichte per LLM erzeugen (optional)")
@@ -52,7 +52,7 @@ def main(argv=None):
         return subprocess.call([sys.executable, "-m", "streamlit", "run", str(Path(__file__).with_name("app.py"))], cwd=ROOT)
     elif args.cmd == "voices":
         import urllib.request
-        for name in ("de_DE-thorsten-high", "de_DE-kerstin-low"):  # both CC0, used by stories/moewenstein.json
+        for name in ("en_US-john-medium", "en_US-norman-medium", "en_US-ljspeech-high"):  # all public domain
             lang, speaker, quality = name.split("-")
             for ext in (".onnx", ".onnx.json"):
                 dest = ROOT / "voices" / (name + ext)

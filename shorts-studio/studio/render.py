@@ -29,7 +29,7 @@ def build_lines(story, episode_id) -> list:
         end = ep["outro"]
     else:
         o = ep["options"]
-        end = f"{ep['question']} A: {o['A']['label']}. Oder B: {o['B']['label']}? Schreib A oder B in die Kommentare!"
+        end = f"{ep['question']} A: {o['A']['label']}. Or B: {o['B']['label']}? Comment A or B!"
     lines.append(dict(kind="end", text=end, speaker=nar, bg=last["bg"], cast=last.get("cast", []), mood=last.get("mood", "mysterious")))
     return lines
 
@@ -94,7 +94,7 @@ def render_episode(story, episode_id, out_path=None, max_seconds=None, engine=No
             "amp": frame_amplitude(voice, n_frames),
             "narrator": story_mod.narrator_id(story),
             "endcard_at": lines[-1]["start"],
-            "part": "FINALE" if ep.get("ending") else f"TEIL {level + 1}/{story_mod.depth(story)}",
+            "part": "FINALE" if ep.get("ending") else f"PART {level + 1}/{story_mod.depth(story)}",
         }
         part_path = out_path.with_name(out_path.name + ".part")
         cmd = ["ffmpeg", "-y", "-v", "error",

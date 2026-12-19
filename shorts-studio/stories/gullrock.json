@@ -1,0 +1,171 @@
+{
+  "id": "gullrock",
+  "title": "The Light of Gull Rock",
+  "language": "en",
+  "default_option": "A",
+  "hashtags": ["#Cartoon", "#YouDecide", "#Mystery", "#Storytime"],
+  "characters": {
+    "erzaehler": {"name": "Narrator", "narrator": true,
+                  "voice": {"espeak": "en-us+m3", "pitch": 40, "speed": 160,
+              "piper_model": "voices/en_US-john-medium.onnx", "piper_pitch": 1.0, "piper_length": 1.0,
+              "elevenlabs_voice": "JBFqnCBsd6RMkjVDRZzb"}},
+    "juna": {"name": "June", "kind": "human", "color": "#f28c28", "skin": "#f3c58f", "hair": "#5b3a29",
+             "voice": {"espeak": "en-us+f4", "pitch": 70, "speed": 165,
+              "piper_model": "voices/en_US-ljspeech-high.onnx", "piper_pitch": 1.06, "piper_length": 0.95,
+              "elevenlabs_voice": "cgSgspJ2msm6clMCkdW9"}},
+    "bolt": {"name": "Bolt", "kind": "robot", "color": "#8fd3cb",
+             "voice": {"espeak": "en-us+m1", "pitch": 88, "speed": 175,
+              "piper_model": "voices/en_US-john-medium.onnx", "piper_pitch": 1.22, "piper_length": 0.9,
+              "elevenlabs_voice": "IKne3meq5aSn9XLyUdCD"}},
+    "lumi": {"name": "Lumi", "kind": "star", "color": "#ffd93b",
+             "voice": {"espeak": "en-us+f5", "pitch": 95, "speed": 160,
+              "piper_model": "voices/en_US-ljspeech-high.onnx", "piper_pitch": 1.25, "piper_length": 0.95,
+              "elevenlabs_voice": "FGY2WhTYpPnrIDTdsKH5"}},
+    "nebel": {"name": "The Fog Man", "kind": "ghost", "color": "#c3cde0",
+              "voice": {"espeak": "en-us+m7", "pitch": 20, "speed": 140,
+              "piper_model": "voices/en_US-john-medium.onnx", "piper_pitch": 0.8, "piper_length": 1.15,
+              "elevenlabs_voice": "nPczCjzI2devNBz1zQrb"}},
+    "kasimir": {"name": "Casimir", "kind": "human", "color": "#2f4b7c", "skin": "#eab894", "hair": "#e8e8e8",
+                "beard": true, "voice": {"espeak": "en-us+m2", "pitch": 32, "speed": 148,
+              "piper_model": "voices/en_US-norman-medium.onnx", "piper_pitch": 0.95, "piper_length": 1.05,
+              "elevenlabs_voice": "CwhRBWXzGAHq8TQ4Fs17"}}
+  },
+  "start": "e1",
+  "episodes": {
+    "e1": {
+      "title": "The Light That Should Stay Dark",
+      "hook": "This lighthouse has been dark for one hundred years. Tonight, it blinked.",
+      "scenes": [
+        {"bg": "strand_nacht", "speaker": "erzaehler", "cast": ["juna", "bolt"], "mood": "mysterious",
+         "text": "Gull Rock. A tiny island, far out at sea. June and her robot Bolt are picking up driftwood when it happens."},
+        {"bg": "strand_nacht", "speaker": "juna", "cast": ["juna", "bolt"], "mood": "tense",
+         "text": "Bolt, did you see that? Three short, three long, three short. That's SOS!"},
+        {"bg": "strand_nacht", "speaker": "bolt", "cast": ["juna", "bolt"], "mood": "happy",
+         "text": "June, I am a toaster with legs. I make breakfast. Not adventures!"},
+        {"bg": "meer_nacht", "speaker": "erzaehler", "cast": [], "mood": "tense",
+         "text": "Then it blinks again. But not up in the tower. Deep down, in the cave beneath the cliffs. Two lights. Two calls for help."},
+        {"bg": "strand_nacht", "speaker": "juna", "cast": ["juna", "bolt"], "mood": "tense",
+         "text": "Someone needs us. And we only have tonight."}
+      ],
+      "question": "Where should June go first?",
+      "options": {
+        "A": {"label": "The lighthouse tower", "next": "e2a"},
+        "B": {"label": "Secret cave below", "next": "e2b"}
+      }
+    },
+    "e2a": {
+      "title": "The Prisoner in the Glass",
+      "hook": "Someone is trapped at the top of this lighthouse. And has been for a hundred years.",
+      "scenes": [
+        {"bg": "leuchtturm_innen", "speaker": "erzaehler", "cast": ["juna", "bolt"], "mood": "mysterious",
+         "text": "One hundred twelve steps. At the top, a door. Frozen shut from the inside. In the middle of summer."},
+        {"bg": "leuchtturm_innen", "speaker": "bolt", "cast": ["juna", "bolt"], "mood": "happy",
+         "text": "My thermometer says four below zero. My courage says a hundred below."},
+        {"bg": "turmspitze", "speaker": "erzaehler", "cast": ["juna", "lumi"], "mood": "mysterious",
+         "text": "Inside the giant lamp floats a glass ball. In it, a tiny star. She is crying sparks."},
+        {"bg": "turmspitze", "speaker": "lumi", "cast": ["juna", "lumi"], "mood": "sad",
+         "text": "I'm Lumi. The keeper locked me in here so his tower would shine forever. Please, set me free!"},
+        {"bg": "turmspitze", "speaker": "nebel", "cast": ["juna", "lumi", "nebel"], "mood": "tense",
+         "text": "Don't touch that, child! If that star gets out, this whole island sinks into the sea."}
+      ],
+      "question": "Who should June trust?",
+      "options": {
+        "A": {"label": "Set Lumi free", "next": "e3aa"},
+        "B": {"label": "Listen to the Fog Man", "next": "e3ab"}
+      }
+    },
+    "e2b": {
+      "title": "The Cave of a Thousand Bottles",
+      "hook": "A thousand bottles in a cave. Every single one has June's name on it.",
+      "scenes": [
+        {"bg": "hoehle", "speaker": "erzaehler", "cast": ["juna", "bolt"], "mood": "mysterious",
+         "text": "The cave glitters. Messages in bottles everywhere. Hundreds. Thousands. And every one has the same name on it: June."},
+        {"bg": "hoehle", "speaker": "bolt", "cast": ["juna", "bolt"], "mood": "happy",
+         "text": "Okay. This is either very sweet or very creepy. I'm going with creepy."},
+        {"bg": "hoehle", "speaker": "juna", "cast": ["juna", "bolt"], "mood": "tense",
+         "text": "These letters are from Casimir, the old lighthouse keeper. To his daughter. Her name was June too. She was my great-grandma!"},
+        {"bg": "hoehle", "speaker": "erzaehler", "cast": ["juna", "bolt"], "mood": "tense",
+         "text": "The last letter says: The star in the tower keeps the island above water. If its light dies, Gull Rock sinks. Then, a gurgle. The tide!"},
+        {"bg": "hoehle", "speaker": "bolt", "cast": ["juna", "bolt"], "mood": "tense",
+         "text": "June! I am not waterproof! Repeat: not waterproof!"}
+      ],
+      "question": "How do they get out?",
+      "options": {
+        "A": {"label": "Row out to sea", "next": "e3ba"},
+        "B": {"label": "The secret tunnel", "next": "e3bb"}
+      }
+    },
+    "e3aa": {
+      "title": "The Song of the Stars",
+      "hook": "June breaks the glass. And the island starts to sink.",
+      "scenes": [
+        {"bg": "turmspitze", "speaker": "erzaehler", "cast": ["juna", "lumi", "nebel"], "mood": "epic",
+         "text": "The glass shatters. Lumi shoots up into the sky. The tower shakes. The sea is rising."},
+        {"bg": "turmspitze", "speaker": "nebel", "cast": ["juna", "nebel"], "mood": "sad",
+         "text": "What have you done, child? Now everything is lost."},
+        {"bg": "sternenhimmel", "speaker": "erzaehler", "cast": ["juna", "bolt"], "mood": "epic",
+         "text": "But then: a thousand lights. Lumi comes back with her whole star family. Together, they lift the island right out of the waves."},
+        {"bg": "morgen", "speaker": "kasimir", "cast": ["juna", "kasimir", "lumi"], "mood": "happy",
+         "text": "The fog is gone. I'm Casimir, the keeper. For a hundred years I was fog, because I kept a star in a cage. All I had to do was let her go."},
+        {"bg": "morgen", "speaker": "lumi", "cast": ["juna", "kasimir", "lumi"], "mood": "happy",
+         "text": "From now on, I shine because I want to. Every night. For you."}
+      ],
+      "ending": true,
+      "outro": "You set her free, and the stars came home. Three other endings are still a secret. For now. Follow us for the next story!"
+    },
+    "e3ab": {
+      "title": "The Keeper and the Toaster",
+      "hook": "The Fog Man has been hiding a secret. And it's about June.",
+      "scenes": [
+        {"bg": "turmspitze", "speaker": "nebel", "cast": ["juna", "nebel", "lumi"], "mood": "sad",
+         "text": "I was Casimir, the keeper. A hundred years ago, my daughter's ship almost sank. So I caught a star. Light, forever."},
+        {"bg": "turmspitze", "speaker": "nebel", "cast": ["juna", "nebel"], "mood": "mysterious",
+         "text": "My daughter's name was June. Just like yours. She was your great-grandmother."},
+        {"bg": "turmspitze", "speaker": "lumi", "cast": ["juna", "lumi"], "mood": "sad",
+         "text": "But I'm so tired. My light is going out."},
+        {"bg": "turmspitze", "speaker": "bolt", "cast": ["juna", "bolt", "lumi"], "mood": "happy",
+         "text": "Wait! I have heating coils. I can glow! I am the brightest toaster on the seven seas!"},
+        {"bg": "morgen", "speaker": "erzaehler", "cast": ["juna", "bolt", "kasimir"], "mood": "happy",
+         "text": "That night, a toaster shines for every ship. Lumi finally gets to sleep. And Casimir turns human again and hugs his great-granddaughter."}
+      ],
+      "ending": true,
+      "outro": "You listened, and a toaster saved the night. Three other endings are still a secret. For now. Follow us for the next story!"
+    },
+    "e3ba": {
+      "title": "The Fleet of Light",
+      "hook": "Middle of the night. Middle of the ocean. And the island is sinking.",
+      "scenes": [
+        {"bg": "meer_nacht", "speaker": "erzaehler", "cast": ["juna", "bolt"], "mood": "tense",
+         "text": "The rowboat rocks out into the waves. Behind them, Gull Rock is sinking. Inch by inch."},
+        {"bg": "meer_nacht", "speaker": "juna", "cast": ["juna", "bolt"], "mood": "tense",
+         "text": "Bolt, your lamp! Let's signal back: We are coming!"},
+        {"bg": "meer_nacht", "speaker": "erzaehler", "cast": ["juna", "bolt"], "mood": "epic",
+         "text": "And then the sea answers. Hundreds of little lights appear. The lanterns of every ship the lighthouse ever saved."},
+        {"bg": "sternenhimmel", "speaker": "lumi", "cast": ["juna", "lumi"], "mood": "happy",
+         "text": "You heard me! Your light gives me strength. I can shine again!"},
+        {"bg": "morgen", "speaker": "erzaehler", "cast": ["juna", "bolt", "lumi"], "mood": "happy",
+         "text": "The tower blazes to life. The island rises from the water. And ever since, Gull Rock blinks three times every night: Thank you."}
+      ],
+      "ending": true,
+      "outro": "You took to the sea, and the sea answered. Three other endings are still a secret. For now. Follow us for the next story!"
+    },
+    "e3bb": {
+      "title": "The Heart of the Island",
+      "hook": "Something is beating under this lighthouse. A heart. Made of stone.",
+      "scenes": [
+        {"bg": "tunnel", "speaker": "erzaehler", "cast": ["juna", "bolt"], "mood": "mysterious",
+         "text": "The tunnel climbs steeply upward. The walls are pulsing. Very softly. Like a heartbeat."},
+        {"bg": "tunnel", "speaker": "bolt", "cast": ["juna", "bolt"], "mood": "happy",
+         "text": "For the record: I was against tunnels from the very beginning."},
+        {"bg": "leuchtturm_innen", "speaker": "erzaehler", "cast": ["juna", "bolt", "nebel"], "mood": "tense",
+         "text": "At the end: a giant heart of stone, with a deep crack. And waiting in front of it, the Fog Man."},
+        {"bg": "leuchtturm_innen", "speaker": "juna", "cast": ["juna", "nebel"], "mood": "tense",
+         "text": "You're Casimir, aren't you? I read your letters. Your daughter forgave you a long time ago."},
+        {"bg": "morgen", "speaker": "erzaehler", "cast": ["juna", "bolt", "kasimir"], "mood": "happy",
+         "text": "A tear falls onto the stone. The crack closes. The fog becomes Casimir. And the island stands stronger than ever."}
+      ],
+      "ending": true,
+      "outro": "You followed the tunnel, and healed the island's heart. Three other endings are still a secret. For now. Follow us for the next story!"
+    }
+  }
+}

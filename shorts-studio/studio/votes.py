@@ -1,10 +1,14 @@
-"""Count A/B votes in comments. One vote per comment; ambiguous comments ("A oder B?") count for nothing."""
+"""Count A/B votes in comments. One vote per comment; ambiguous comments ("A or B?") count for nothing."""
 import re
 
 # shortcut: one vote per comment, not per person (publishers return text only); upgrade: return author ids
 EMOJI = {"\U0001F170": "A", "\U0001F171": "B"}  # 🅰 🅱
-KEYWORD = re.compile(r"\b(?:option|team|antwort|variante|wahl|weg|tür|plan)\s*([ab])\b", re.I)
-STANDALONE = re.compile(r"(?<![\w'’])([AB])(?![\w'’])")   # capital A/B as its own word
+# "pick a side" / "choose a path": a lowercase word after the letter means it is the English article
+KEYWORD = re.compile(r"\b(?:option|team|answer|choice|choose|pick|vote|door|path|way|plan|antwort|variante|wahl|weg|tür)"
+                     r"\s*([ab])\b(?!\s+[a-z])", re.I)
+# capital A/B as its own word; "A great story" is an article, "A is better" / "A because ..." / "A or B" are votes
+NOT_ARTICLE = r"(?:is|because|cause|bc|for|all|wins|ftw|obviously|definitely|def|please|pls|forever|always|or|and|vs|not|nor|oder|und|nicht)\b"
+STANDALONE = re.compile(r"(?<![\w'’])(B|A(?!\s+(?!" + NOT_ARTICLE + r")[a-z]))(?![\w'’])")
 WHOLE = re.compile(r"^\W*([ab])\W*$", re.I)                # the whole comment is "a", "B!!", "(a)" ...
 LEADING = re.compile(r"^\s*([ab])\s*[).:!,-]", re.I)       # "a) weil ...", "b: ..."
 

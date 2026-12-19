@@ -25,7 +25,7 @@ def test_full_vote_loop_offline(offline, tmp_path):
 
     # viewers vote (YouTube + Instagram copies); TikTok gives no comments
     (offline / "dryrun_comments.json").write_text(json.dumps(
-        {"dry-youtube-e1": ["B", "b!", "Option B", "A"], "dry-instagram-e1": ["🅱️", "A oder B?", "Runter in die Klippenhöhle"]}))
+        {"dry-youtube-e1": ["B", "b!", "Option B", "A"], "dry-instagram-e1": ["🅱️", "A oder B?", "Secret cave below"]}))
     scheduler.run_once(con, now=t0 + timedelta(hours=24, minutes=1), render=fake_render)
     dec = con.execute("SELECT * FROM decisions WHERE series_id=? AND level=1", (sid,)).fetchone()
     assert dec["episode_id"] == "e2b" and "A:1 B:5" in dec["how"]
@@ -36,7 +36,7 @@ def test_full_vote_loop_offline(offline, tmp_path):
     scheduler.run_once(con, now=t0 + timedelta(hours=24, minutes=5), render=fake_render)
     assert con.execute("SELECT COUNT(*) FROM posts").fetchone()[0] == before
     lines = (offline / "dryrun.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(lines) == 6 and "Kommentiere A oder B" in json.loads(lines[0])["caption"]["text"]
+    assert len(lines) == 6 and "Comment A or B" in json.loads(lines[0])["caption"]["text"]
 
     # no comments on e2b -> tie -> default option A -> e3ba; after the ending nothing more happens
     scheduler.run_once(con, now=t0 + timedelta(hours=48, minutes=1), render=fake_render)

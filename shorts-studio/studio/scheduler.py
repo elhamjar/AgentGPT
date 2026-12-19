@@ -94,7 +94,10 @@ def caption_for(con, series_id, story, episode_id, platform, next_release):
                       (series_id, episode_id, platform)).fetchone()
     if row:
         return {"title": row["title"], "text": row["text"], "hashtags": []}
-    nice = datetime.strptime(next_release, FMT).strftime("%d.%m. um %H:%M Uhr") if next_release else None
+    nice = None
+    if next_release:  # English audience: show the PC's local time with its UTC offset, e.g. "Dec 20, 18:00 (UTC+1)"
+        dt = datetime.strptime(next_release, FMT).astimezone()
+        nice = f"{dt:%b %d, %H:%M} (UTC{int(dt.utcoffset().total_seconds() // 3600):+d})"
     return captions.build(story, episode_id, platform, nice)
 
 

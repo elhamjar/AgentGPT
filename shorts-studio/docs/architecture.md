@@ -52,7 +52,7 @@ shorts-studio/
   studio/scheduler.py     create_series, run_once, loop
   studio/__main__.py      CLI
   studio/app.py           Dashboard
-  stories/moewenstein.json
+  stories/gullrock.json
   tests/
   music/                  optional: eigene Musikdateien (wav/mp3/ogg)
   tokens/                 OAuth-Tokens (git-ignoriert)
@@ -64,35 +64,35 @@ shorts-studio/
 
 ```json
 {
-  "id": "moewenstein",
-  "title": "Das Licht von Möwenstein",
-  "language": "de",
+  "id": "gullrock",
+  "title": "The Light of Gull Rock",
+  "language": "en",
   "default_option": "A",
-  "hashtags": ["#Cartoon", "#DuEntscheidest", "#Mystery", "#Geschichte"],
+  "hashtags": ["#Cartoon", "#YouDecide", "#Mystery", "#Storytime"],
   "characters": {
-    "erzaehler": {"name": "Erzähler", "narrator": true,
-                  "voice": {"espeak": "de+m3", "pitch": 42, "speed": 158}},
-    "juna": {"name": "Juna", "kind": "human", "color": "#f28c28",
+    "erzaehler": {"name": "Narrator", "narrator": true,
+                  "voice": {"espeak": "en-us+m3", "pitch": 42, "speed": 158}},
+    "juna": {"name": "June", "kind": "human", "color": "#f28c28",
              "skin": "#f1c27d", "hair": "#5b3a29",
-             "voice": {"espeak": "de+f4", "pitch": 68, "speed": 165}}
+             "voice": {"espeak": "en-us+f4", "pitch": 68, "speed": 165}}
   },
   "start": "e1",
   "episodes": {
     "e1": {
-      "title": "Das Licht, das nicht leuchten darf",
-      "hook": "Dieser Leuchtturm ist seit hundert Jahren dunkel. Heute Nacht hat er geblinkt.",
+      "title": "The Light That Should Stay Dark",
+      "hook": "This lighthouse has been dark for one hundred years. Tonight, it blinked.",
       "scenes": [
-        {"bg": "strand_nacht", "speaker": "juna", "cast": ["juna", "bolt"],
-         "mood": "tense", "text": "Bolt, hast du das gesehen?"}
+        {"bg": "strand_nacht", "speaker": "erzaehler", "cast": ["juna", "bolt"],
+         "mood": "mysterious", "text": "Gull Rock. A tiny island, far out at sea. June and her robot Bolt are picking up driftwood when it happens."}
       ],
-      "question": "Wohin soll Juna gehen?",
+      "question": "Where should June go first?",
       "options": {
-        "A": {"label": "Hoch in den Leuchtturm", "next": "e2a"},
-        "B": {"label": "Runter in die Klippenhöhle", "next": "e2b"}
+        "A": {"label": "The lighthouse tower", "next": "e2a"},
+        "B": {"label": "Secret cave below", "next": "e2b"}
       }
     },
     "e3aa": {"title": "…", "hook": "…", "scenes": ["…"],
-             "ending": true, "outro": "Ihr habt entschieden! …"}
+             "ending": true, "outro": "You decided! …"}
   }
 }
 ```

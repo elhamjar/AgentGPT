@@ -99,12 +99,12 @@ def available() -> bool:
     return bool(os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("STORY_MODEL"))
 
 
-PROMPT = """Du schreibst eine originelle, spannende, familienfreundliche Cartoon-Geschichte auf Deutsch
-für vertikale Kurzvideos (TikTok/Reels/Shorts). Keine bekannten Marken oder Figuren.
-Format: verzweigt, Tiefe 3 (1 Start -> 2 Folgen -> 4 Enden = 7 Episoden). Jede Episode 30-50 Sekunden
-gesprochen (ca. 70-90 Wörter in den Szenen), ein starker Hook (max. 15 Wörter), 4-5 Szenen.
-Nicht-Enden enden mit einer echten Entscheidung A/B (beide Optionen verlockend).
-Antworte NUR mit JSON exakt in diesem Schema (Beispiel-Datei folgt):
+PROMPT = """You write an original, gripping, family-friendly cartoon story in natural spoken American English
+for vertical short videos (TikTok/Reels/Shorts). No existing brands or characters.
+Format: branching, depth 3 (1 start -> 2 episodes -> 4 endings = 7 episodes). Each episode 30-50 seconds
+spoken (about 70-90 words in the scenes), a strong hook (max. 15 words), 4-5 scenes.
+Non-endings end with a real A/B decision (both options tempting; labels 2-5 words, no shared words).
+Reply ONLY with JSON in exactly this schema (example file follows):
 """
 
 
@@ -114,7 +114,7 @@ def generate(premise: str, out_path) -> Path:
         raise RuntimeError("ANTHROPIC_API_KEY und STORY_MODEL in .env setzen – sonst nur die fertigen Geschichten.")
     import anthropic  # optional dependency, only needed here
 
-    example = (Path(__file__).resolve().parent.parent / "stories" / "moewenstein.json").read_text(encoding="utf-8")
+    example = (Path(__file__).resolve().parent.parent / "stories" / "gullrock.json").read_text(encoding="utf-8")
     client = anthropic.Anthropic()
     try:
         with client.messages.stream(

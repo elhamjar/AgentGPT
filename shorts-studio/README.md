@@ -12,7 +12,10 @@ den Stand der Abstimmung und wie gut („viral“) jedes Video läuft.
 Teil 1 ──► Kommentare: A 6 · B 15 ──► Teil 2B ──► Kommentare ──► Finale 3BA
 ```
 
-Mitgeliefert: die Geschichte **„Das Licht von Möwenstein“** (3 Ebenen, 7 Episoden, 4 Enden).
+Mitgeliefert: die Geschichte **„The Light of Gull Rock“** (3 Ebenen, 7 Episoden, 4 Enden).
+
+**Sprache:** Die Videos sind komplett **englisch** (Sprecher, Texte im Bild, Captions) – für das größere
+Publikum und weil alle Sprach-Engines auf Englisch am natürlichsten klingen. Bedienung und Doku bleiben deutsch.
 
 ## Schnellstart
 
@@ -42,11 +45,11 @@ In `.env` bleibt zunächst `PUBLISH_DRY_RUN=1` – damit wird **nichts** wirklic
 ### 3. Videos rendern
 
 ```bash
-python -m studio render stories/moewenstein.json              # alle 7 Episoden (~3 Min.)
-python -m studio render stories/moewenstein.json --episode e1 # nur eine
+python -m studio render stories/gullrock.json              # alle 7 Episoden (~3 Min.)
+python -m studio render stories/gullrock.json --episode e1 # nur eine
 ```
 
-Ergebnis: `output/moewenstein/e1.mp4` usw. (1080×1920, 30 fps, H.264/AAC, je ca. 45–52 s).
+Ergebnis: `output/gullrock/e1.mp4` usw. (1080×1920, 30 fps, H.264/AAC, je ca. 45–52 s).
 
 ### 4. Dashboard öffnen
 
@@ -79,7 +82,7 @@ mindestens die halbe geplante Zeit zum Abstimmen, bevor der nächste Teil kommt.
 ## Alles per Kommandozeile
 
 ```bash
-python -m studio schedule stories/moewenstein.json --start "2026-12-20 18:00" --every-hours 24
+python -m studio schedule stories/gullrock.json --start "2026-12-20 21:00" --every-hours 24
 python -m studio run --once
 python -m studio auth youtube        # einmalig, öffnet den Browser
 python -m studio auth tiktok         # einmalig, öffnet den Browser
@@ -116,8 +119,8 @@ Die Stimmen lädst du einmalig:
 python -m studio voices
 ```
 
-Das lädt „thorsten“ (männlich) und „kerstin“ (weiblich) nach `voices/` (ca. 180 MB, beide **CC0**, also
-auch für monetarisierte Videos frei). Jede Figur in der Story-JSON hat `piper_model`, `piper_pitch`
+Das lädt die englischen Stimmen „john“ und „norman“ (männlich) sowie „ljspeech“ (weiblich) nach `voices/`
+(ca. 240 MB, alle **Public Domain**, also auch für monetarisierte Videos frei). Jede Figur in der Story-JSON hat `piper_model`, `piper_pitch`
 (Tonhöhe, z. B. 1.25 = Roboter/Kind) und `piper_length` (Sprechtempo, größer = langsamer).
 Fehlen die Stimmen, fällt das Programm auf espeak-ng zurück – das klingt robotisch und ist nur ein Notbehelf.
 
@@ -163,10 +166,10 @@ Steht `ELEVENLABS_API_KEY` in `.env`, spricht automatisch ElevenLabs (sonst Pipe
 
 - **Stimmen:** jede Figur hat in der Story-JSON eine `elevenlabs_voice` (Voice-ID). Voreingestellt sind
   ElevenLabs-Standardstimmen: Erzähler George, Juna Jessica, Bolt Charlie, Lumi Laura, Nebelmann Brian,
-  Kasimir Roger. Andere Stimme: in ElevenLabs unter *Voices* die ID kopieren (für echtes Deutsch ohne
-  Akzent eine deutsche Stimme aus der *Voice Library* zu „My Voices“ hinzufügen) und eintragen.
+  Kasimir Roger. Andere Stimme: in ElevenLabs unter *Voices* die ID kopieren (weitere Stimmen aus der
+  *Voice Library* zu „My Voices“ hinzufügen) und eintragen.
 - **Untertitel:** ElevenLabs liefert die Zeit jedes Buchstabens mit – die Wort-Untertitel sind damit exakt.
-- **Kosten:** ca. 1 Credit pro Zeichen. Die Möwenstein-Geschichte hat rund 4.400 Zeichen (alle 7 Folgen).
+- **Kosten:** ca. 1 Credit pro Zeichen. Eine Geschichte mit 7 Folgen hat rund 4.000–4.500 Zeichen.
   Jede Antwort wird in `output/tts-cache/` gespeichert: neu rendern kostet nichts, nur geänderter Text.
 - **Lizenz:** Für monetarisierte Videos brauchst du einen bezahlten Plan (im Gratis-Plan keine kommerzielle Nutzung).
 

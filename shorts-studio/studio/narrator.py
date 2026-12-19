@@ -17,13 +17,13 @@ from . import ROOT, out_dir
 
 SR = 44100
 SILENT_WORD_S = 0.38
-DEFAULT_PIPER = ROOT / "voices" / "de_DE-thorsten-high.onnx"  # fetched by `python -m studio voices`
+DEFAULT_PIPER = ROOT / "voices" / "en_US-john-medium.onnx"  # fetched by `python -m studio voices`
 ELEVEN_URL = "https://api.elevenlabs.io/v1/text-to-speech/{}/with-timestamps"
 ELEVEN_RATE = 24000  # pcm_24000 works on every ElevenLabs plan; 44.1 kHz PCM needs a higher tier
 ELEVEN_DEFAULT_VOICE = "JBFqnCBsd6RMkjVDRZzb"  # premade voice "George"
-# ~10 s of varied German speech: Piper reads it once per character, Chatterbox clones that timbre
-REFERENCE_TEXT = ("Hallo! Schön, dass du da bist. Heute erzähle ich dir eine Geschichte vom Meer, vom Wind "
-                  "und von einem alten Leuchtturm, der plötzlich wieder zu leuchten beginnt.")
+# ~10 s of varied English speech: Piper reads it once per character, Chatterbox clones that timbre
+REFERENCE_TEXT = ("Hello! I am so glad you are here. Tonight I will tell you a story about the sea, the wind, "
+                  "and an old lighthouse that suddenly starts to shine again. Are you ready?")
 
 
 def engine() -> str:
@@ -110,8 +110,8 @@ def _chatterbox(text, voice, wav_path):
     cache = out_dir() / "tts-cache" / f"cb-{key}.wav"  # sampling is random: cache keeps re-renders identical and fast
     if not cache.exists():
         model = _chatterbox_model()
-        # shortcut: German only; pass story["language"] through once stories in other languages exist
-        wav = model.generate(text, language_id="de", audio_prompt_path=str(ref) if ref else None, exaggeration=exaggeration)
+        # shortcut: English only, like the on-screen texts in animate.py/captions.py; pass story["language"] for more
+        wav = model.generate(text, language_id="en", audio_prompt_path=str(ref) if ref else None, exaggeration=exaggeration)
         cache.parent.mkdir(parents=True, exist_ok=True)
         write_wav(cache, wav.squeeze(0).numpy(), rate=model.sr)
     shutil.copyfile(cache, wav_path)

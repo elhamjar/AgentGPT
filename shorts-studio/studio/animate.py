@@ -513,11 +513,11 @@ def end_card(tl) -> Image.Image:
     img = Image.new("RGBA", (W, H), (10, 8, 24, 150))
     ep = tl["ep"]
     if ep.get("ending"):
-        paste_center(img, text_block("ENDE", 190, fill=YELLOW, stroke=14), CX, 560)
+        paste_center(img, text_block("THE END", 150, fill=YELLOW, stroke=14), CX, 560)
         paste_center(img, text_block(ep["title"], 70), CX, 760)
-        paste_center(img, text_block("Welches Ende hättet ihr gewählt?", 58), CX, 930)
+        paste_center(img, text_block("Which ending would you have picked?", 58), CX, 930)
         return img
-    paste_center(img, text_block("WAS PASSIERT JETZT?", 66, fill=YELLOW, width=900), CX, 330)
+    paste_center(img, text_block("WHAT HAPPENS NEXT?", 66, fill=YELLOW, width=900), CX, 330)
     paste_center(img, text_block(ep["question"], 60, width=900), CX, 470)
     for k, (letter, color, y) in enumerate((("A", (45, 127, 249), 720), ("B", (255, 90, 95), 980))):
         label = ep["options"][letter]["label"]
@@ -558,9 +558,9 @@ def frame(t, tl) -> Image.Image:
             cache["end"] = end_card(tl)
         img.paste(cache["end"], (0, 0), cache["end"])
         if not tl["ep"].get("ending"):
-            cta = cache.setdefault("cta", text_block("Kommentiere A oder B!", 60, fill=YELLOW, width=900))
+            cta = cache.setdefault("cta", text_block("Comment A or B!", 60, fill=YELLOW, width=900))
         else:
-            cta = cache.setdefault("cta", text_block("Folgt uns für mehr!", 60, fill=YELLOW, width=900))
+            cta = cache.setdefault("cta", text_block("Follow for more!", 60, fill=YELLOW, width=900))
         paste_center(img, cta, CX, 1200 + math.sin(t * 6) * 12)
 
     if line["kind"] == "hook":  # one sentence at a time, each with a zoom punch that settles

@@ -13,7 +13,7 @@ Stand: 19.12.2026 · ✅ = erledigt · ⬜ = offen · 🔑 = braucht deine Konte
 ## Phase 1 – Lauffähiges Studio (MVP) ✅
 
 - [x] Story-Format (JSON-Baum mit A/B-Optionen) inkl. Prüfung auf Zyklen, tote Enden, fehlende Figuren
-- [x] Beispielgeschichte „Das Licht von Möwenstein“: 3 Ebenen, 7 Episoden, 4 Enden
+- [x] Beispielgeschichte „The Light of Gull Rock“ (zuerst deutsch als „Das Licht von Möwenstein“): 3 Ebenen, 7 Episoden, 4 Enden
 - [x] Erzähler + Figurenstimmen (Piper → espeak-ng), Wort-Zeiten für Untertitel
 - [x] Musik passend zur Stimmung (selbst erzeugt, lizenzfrei) oder eigene Tracks aus `music/`, Ducking unter der Stimme
 - [x] Cartoon-Animation: 8 Hintergründe, 4 Figurentypen (Mensch, Roboter, Stern, Geist) mit Mimik, Blinzeln, Mundbewegung
@@ -35,7 +35,8 @@ Stand: 19.12.2026 · ✅ = erledigt · ⬜ = offen · 🔑 = braucht deine Konte
 - [ ] 🔑 TikTok-Developer-App (Login Kit + Content Posting), `python -m studio auth tiktok`
 - [ ] 🔑 YouTube-API-Audit beantragen (sonst sind Uploads privat)
 - [ ] 🔑 TikTok-Audit beantragen (sonst nur `SELF_ONLY`) – oder dauerhaft `TIKTOK_MODE=inbox`
-- [x] Piper als Standard-Sprecher: `python -m studio voices` lädt thorsten (m) + kerstin (w), beide CC0; Figuren per Tonhöhe unterscheidbar
+- [x] Piper als Standard-Sprecher: `python -m studio voices` lädt john, norman (m) + ljspeech (w), Public Domain; Figuren per Tonhöhe unterscheidbar
+- [x] Videos komplett auf Englisch umgestellt (deutsche Stimmen klangen mit Akzent): Story, Texte im Bild, Captions, Abstimmung („A great story“ zählt nicht als A)
 - [x] ElevenLabs als Sprecher (eine Stimme pro Figur, exakte Wort-Zeiten, Cache gegen doppelte Kosten)
 - [x] Chatterbox (MIT, lokal, kostenlos) als Sprecher; Figurenstimmen aus Piper-Proben geklont oder eigene Aufnahme
 - [x] Chatterbox auf der RX 7800 XT (ROCm-Nightly unter Windows): Folge 1 gerendert
