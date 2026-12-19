@@ -92,6 +92,7 @@ def _elevenlabs(text, voice, wav_path):
 
 @functools.lru_cache(maxsize=1)
 def _chatterbox_model():
+    os.environ.setdefault("MIOPEN_LOG_LEVEL", "1")  # AMD/ROCm: hide harmless "Unable to load gfx908_metadata" noise
     try:
         import torch
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS

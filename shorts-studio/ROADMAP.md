@@ -38,7 +38,7 @@ Stand: 19.12.2026 · ✅ = erledigt · ⬜ = offen · 🔑 = braucht deine Konte
 - [x] Piper als Standard-Sprecher: `python -m studio voices` lädt thorsten (m) + kerstin (w), beide CC0; Figuren per Tonhöhe unterscheidbar
 - [x] ElevenLabs als Sprecher (eine Stimme pro Figur, exakte Wort-Zeiten, Cache gegen doppelte Kosten)
 - [x] Chatterbox (MIT, lokal, kostenlos) als Sprecher; Figurenstimmen aus Piper-Proben geklont oder eigene Aufnahme
-- [ ] Chatterbox auf der RX 7800 XT (ROCm unter Windows) testen
+- [x] Chatterbox auf der RX 7800 XT (ROCm-Nightly unter Windows): Folge 1 gerendert
 - [ ] Erster echter Post je Plattform einzeln, Fehlertexte prüfen (⚠-Punkte in research.md: `is_aigc`-Feld, Instagram-Host, Quota)
 - [ ] Unter Windows testen (Pfade, Schriften, espeak-ng im PATH, Aufgabenplanung)
 
