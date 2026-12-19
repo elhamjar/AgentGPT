@@ -1,0 +1,153 @@
+# 🎬 Shorts Studio
+
+Automatische, **interaktive Cartoon-Shorts** für YouTube Shorts, Instagram Reels und TikTok.
+
+Eine verzweigte Geschichte wird komplett vorab animiert (Erzähler-Stimme, Musik, Untertitel,
+Hook am Anfang, A/B-Frage am Ende). Teil 1 geht zur eingestellten Uhrzeit online, die Zuschauer
+schreiben **A** oder **B** in die Kommentare, und zum nächsten Termin postet das Programm
+automatisch die Fortsetzung, die gewonnen hat. Ein Dashboard im Browser zeigt Termine, Captions,
+den Stand der Abstimmung und wie gut („viral“) jedes Video läuft.
+
+```
+Teil 1 ──► Kommentare: A 6 · B 15 ──► Teil 2B ──► Kommentare ──► Finale 3BA
+```
+
+Mitgeliefert: die Geschichte **„Das Licht von Möwenstein“** (3 Ebenen, 7 Episoden, 4 Enden).
+
+## Schnellstart
+
+### 1. Programme installieren
+
+| | Windows | Linux (Debian/Ubuntu) |
+|---|---|---|
+| Python ≥ 3.10 | [python.org](https://www.python.org/downloads/) („Add python.exe to PATH“ anhaken) | `sudo apt install python3 python3-venv` |
+| ffmpeg | `winget install Gyan.FFmpeg` | `sudo apt install ffmpeg` |
+| espeak-ng (Stimme) | MSI von [github.com/espeak-ng/espeak-ng/releases](https://github.com/espeak-ng/espeak-ng/releases), danach `C:\Program Files\eSpeak NG` zum PATH hinzufügen | `sudo apt install espeak-ng` |
+
+Prüfen: `ffmpeg -version` und `espeak-ng --version` müssen in einem **neuen** Terminal funktionieren.
+
+### 2. Projekt einrichten
+
+```bash
+cd shorts-studio
+python -m venv .venv
+# Windows:  .venv\Scripts\activate      Linux:  source .venv/bin/activate
+pip install -r requirements.txt
+copy .env.example .env        # Linux: cp .env.example .env
+```
+
+In `.env` bleibt zunächst `PUBLISH_DRY_RUN=1` – damit wird **nichts** wirklich gepostet.
+
+### 3. Videos rendern
+
+```bash
+python -m studio render stories/moewenstein.json              # alle 7 Episoden (~3 Min.)
+python -m studio render stories/moewenstein.json --episode e1 # nur eine
+```
+
+Ergebnis: `output/moewenstein/e1.mp4` usw. (1080×1920, 30 fps, H.264/AAC, je ca. 45–52 s).
+
+### 4. Dashboard öffnen
+
+```bash
+python -m studio dashboard
+```
+
+Im Browser (nur auf diesem PC erreichbar, `http://127.0.0.1:8501`):
+
+- **📅 Plan** – Serie anlegen, Datum + Uhrzeit pro Teil, Plattformen, „🚀 Jetzt posten“
+- **🎞️ Episoden & Captions** – Videos ansehen, neu rendern, Titel/Text pro Plattform bearbeiten
+- **🗳️ Abstimmung** – A/B-Stand je Plattform, Stimmen abrufen, Entscheidung notfalls manuell festlegen
+- **📈 Analyse** – Views, Likes, Kommentare, Shares, Views pro Stunde und ein Viral-Score
+  (`viral` / `gut` / `normal` / `schwach`, gemessen am Median deiner eigenen Videos)
+
+### 5. Scheduler laufen lassen
+
+Damit zu den Terminen gepostet wird, muss der Scheduler laufen, solange der PC an ist:
+
+```bash
+python -m studio run          # prüft jede Minute, Fenster offen lassen
+```
+
+Alternativ unter Windows per **Aufgabenplanung**: alle 5 Minuten `python -m studio run --once`
+im Ordner `shorts-studio` (Python aus `.venv\Scripts\python.exe` verwenden).
+
+War der PC aus, holt der Scheduler verpasste Termine nach – gibt den Zuschauern aber trotzdem
+mindestens die halbe geplante Zeit zum Abstimmen, bevor der nächste Teil kommt.
+
+## Alles per Kommandozeile
+
+```bash
+python -m studio schedule stories/moewenstein.json --start "2026-12-20 18:00" --every-hours 24
+python -m studio run --once
+python -m studio auth youtube        # einmalig, öffnet den Browser
+python -m studio auth tiktok         # einmalig, öffnet den Browser
+python -m studio story-new "Ein Pinguin, der Angst vor Wasser hat"   # optional, siehe unten
+```
+
+## Testlauf ohne Konten (Dry-Run)
+
+Mit `PUBLISH_DRY_RUN=1` schreibt jeder „Upload“ eine Zeile in `output/dryrun.jsonl`.
+Kommentare kommen aus `output/dryrun_comments.json`, z. B.:
+
+```json
+{"e1": ["B!!", "Team B", "Option A bitte", "🅱️ auf jeden Fall", "Runter in die Klippenhöhle"]}
+```
+
+Serie mit Start „jetzt“ anlegen, `run --once` → Teil 1 wird „gepostet“; Datei oben anlegen;
+nach dem nächsten Termin erneut `run --once` → **e2b** wird gepostet (B hat gewonnen).
+
+## Echte Konten verbinden
+
+Schritt-für-Schritt-Anleitung: **[docs/platform-setup.md](docs/platform-setup.md)**.
+Kurz: YouTube braucht `client_secret.json` (Google Cloud), Instagram ein Business-/Creator-Konto
+mit Token in `.env`, TikTok eine Developer-App. Danach `PUBLISH_DRY_RUN=0`.
+
+⚠️ Ohne Freigabe (Audit) der jeweiligen Plattform sind neue Uploads bei YouTube **privat** und bei
+TikTok **nur für dich sichtbar**. Das liegt an den Plattform-Regeln, nicht am Programm.
+
+## Bessere Stimme (optional): Piper
+
+espeak-ng klingt robotisch. Deutlich natürlicher ist [Piper](https://github.com/OHF-Voice/piper1-gpl)
+mit der deutschen Stimme „thorsten“:
+
+1. `pip install piper-tts` (stellt den Befehl `piper` bereit)
+2. `de_DE-thorsten-medium.onnx` **und** `.onnx.json` von
+   [huggingface.co/rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE/thorsten/medium)
+   in den Ordner `voices/` laden
+3. In `.env`: `PIPER_MODEL=voices/de_DE-thorsten-medium.onnx`, dann neu rendern
+
+## Eigene Musik / eigene Geschichten
+
+- **Musik:** eigene Tracks (mp3/wav/ogg/flac/m4a, nur mit passender Lizenz!) in `music/` legen – jede Episode
+  bekommt fest einen davon, geloopt auf Videolänge. Ohne Dateien wird passend zur Stimmung der Szene Musik
+  erzeugt (lizenzfrei, weil selbst generiert).
+- **Geschichten:** JSON in `stories/` – Format und Regeln in [docs/architecture.md](docs/architecture.md).
+  Optional per LLM: `ANTHROPIC_API_KEY` und `STORY_MODEL` in `.env` eintragen, dann `story-new`.
+  Fehlt eins davon, gibt es einfach keine Generierung – die vorhandenen Geschichten funktionieren immer.
+
+## KI-Kennzeichnung
+
+Jede Caption endet mit „🤖 Animiert mit KI-Unterstützung.“, bei TikTok (Direct Post) wird zusätzlich das
+KI-Label gesetzt; im Entwurfsmodus (`TIKTOK_MODE=inbox`) setzt du es beim Posten in der App. Hintergründe: [docs/research.md](docs/research.md).
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+## Dokumentation
+
+| Datei | Inhalt |
+|---|---|
+| [ROADMAP.md](ROADMAP.md) | Was fertig ist, was als Nächstes kommt |
+| [docs/architecture.md](docs/architecture.md) | Datenfluss, Story-Format, Schnittstellen, Schutz vor Doppel-Posts |
+| [docs/research.md](docs/research.md) | Recherche: Plattform-APIs, Erzähler, Animation, Musik, Hooks, Postzeiten, Recht |
+| [docs/platform-setup.md](docs/platform-setup.md) | Konten und API-Zugänge einrichten |
+| [docs/team.md](docs/team.md) | Wer im Agenten-Team was gebaut hat |
+
+## Sicherheit
+
+Tokens liegen nur in `.env`, `client_secret.json` und `tokens/` – alles in `.gitignore`.
+Das Dashboard ist nur lokal erreichbar (`.streamlit/config.toml`), weil es in deinem Namen posten kann.

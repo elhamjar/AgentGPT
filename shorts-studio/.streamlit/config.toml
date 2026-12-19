@@ -1,0 +1,6 @@
+# Dashboard can post to your accounts: reachable only from this PC, no telemetry.
+[server]
+address = "127.0.0.1"
+
+[browser]
+gatherUsageStats = false

@@ -1,0 +1,32 @@
+import json
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+from studio import music, narrator, render
+
+
+def test_music_moods():
+    for mood in music.MOODS:
+        m = music.make(3, mood, seed=1)
+        assert len(m) == 3 * narrator.SR and 0.5 < np.abs(m).max() <= 0.91
+
+
+def test_word_timings_are_ordered(tmp_path):
+    words = narrator.synth("Hallo kleine Welt", {}, tmp_path / "x.wav", "silent")
+    assert [w for w, _, _ in words] == ["Hallo", "kleine", "Welt"]
+    assert all(a[2] <= b[1] + 1e-9 for a, b in zip(words, words[1:]))
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg fehlt")
+def test_render_smoke(story, tmp_path):
+    out = render.render_episode(story, "e1", tmp_path / "e1.mp4", max_seconds=2, engine="silent")
+    probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(out)],
+                                      capture_output=True, check=True).stdout)
+    video = next(s for s in probe["streams"] if s["codec_type"] == "video")
+    assert (video["width"], video["height"]) == (1080, 1920)
+    assert any(s["codec_type"] == "audio" for s in probe["streams"])
+    assert 1.8 <= float(probe["format"]["duration"]) <= 2.3
+    assert not list(tmp_path.glob("*.part"))
