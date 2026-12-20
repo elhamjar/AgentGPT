@@ -46,7 +46,7 @@ def upload(video_path, caption) -> str:
     body = {
         "snippet": {"title": caption["title"], "description": caption["text"],
                     "tags": [t.lstrip("#") for t in caption.get("hashtags", [])],
-                    "categoryId": "1", "defaultLanguage": "de", "defaultAudioLanguage": "de"},
+                    "categoryId": "1", "defaultLanguage": "en", "defaultAudioLanguage": "en"},
         # not "made for kids": that would switch comments off and kill the vote
         "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False},
     }
