@@ -1,4 +1,6 @@
 """Rigged, stylised characters (Blender). Every character returns a dict of handles that animation poses."""
+import math
+
 import bpy
 from mathutils import Matrix
 
@@ -132,59 +134,71 @@ def set_eyes(h, open_=1.0, look=(0.0, 0.0)):
         g.rotation_euler = (-look[1], 0, look[0])
 
 
-# ---------------------------------------------------------------- June
-def june(loc, parent=None):
-    skin = mat("june_skin", "#f3c08c", 0.55, brush=0.3, sss=0.25)
-    jacket = mat("june_jacket", "#f2862a", 0.6)
-    pants, boots = mat("june_pants", "#3d4666", 0.85), mat("june_boots", "#5a3d2b", 0.6)
-    hair = mat("june_hair", "#5b3a29", 0.55)
-    root = empty("june", loc, parent)
-    j = mirror({
-        "hem": ((0, 0, 0.4), 0.13), "pelvis": ((0, 0, 0.5), 0.12), "spine": ((0, 0.005, 0.62), 0.13), "chest": ((0, 0, 0.74), 0.14),
-        "neck": ((0, 0, 0.83), 0.045), "head": ((0, 0, 0.9), 0.045),
-        "shoulder.L": ((0.15, 0, 0.79), 0.06), "elbow.L": ((0.19, 0.01, 0.62), 0.048), "wrist.L": ((0.21, 0, 0.47), 0.04),
-        "palm.L": ((0.215, -0.005, 0.42), 0.036), "tips.L": ((0.215, -0.01, 0.36), 0.022), "thumb.L": ((0.205, -0.04, 0.42), 0.016),
-        "hip.L": ((0.08, 0, 0.41), 0.075), "knee.L": ((0.08, 0, 0.27), 0.06), "ankle.L": ((0.08, 0, 0.08), 0.05),
-        "toe.L": ((0.08, -0.11, 0.035), 0.05),
-    })
-    arm, own = humanoid("june_rig", root, j)
+# ---------------------------------------------------------------- people (June, Casimir)
+BODY = {  # June's proportions; adults scale it
+    "hem": ((0, 0, 0.4), 0.13), "pelvis": ((0, 0, 0.5), 0.12), "spine": ((0, 0.005, 0.62), 0.13), "chest": ((0, 0, 0.74), 0.14),
+    "neck": ((0, 0, 0.83), 0.045), "head": ((0, 0, 0.9), 0.045),
+    "shoulder.L": ((0.15, 0, 0.79), 0.06), "elbow.L": ((0.19, 0.01, 0.62), 0.048), "wrist.L": ((0.21, 0, 0.47), 0.04),
+    "palm.L": ((0.215, -0.005, 0.42), 0.036), "tips.L": ((0.215, -0.01, 0.36), 0.022), "thumb.L": ((0.205, -0.04, 0.42), 0.016),
+    "hip.L": ((0.08, 0, 0.41), 0.075), "knee.L": ((0.08, 0, 0.27), 0.06), "ankle.L": ((0.08, 0, 0.08), 0.05),
+    "toe.L": ((0.08, -0.11, 0.035), 0.05),
+}
+TORSO = {"hem", "pelvis", "spine", "chest"}
+
+
+def person(name, loc, parent, skin_hex, top_hex, pants_hex, boots_hex, iris, brow_hex, s=1.0, girth=1.0, hem=None, nose=1.0):
+    """Rigged body + face. s scales height, girth widens the torso, hem lowers the jacket/coat."""
+    skin = mat(name + "_skin", skin_hex, 0.55, brush=0.3, sss=0.25)
+    top, pants, boots = mat(name + "_top", top_hex, 0.6), mat(name + "_pants", pants_hex, 0.85), mat(name + "_boots", boots_hex, 0.6)
+    root = empty(name, loc, parent)
+    j = mirror({k: (tuple(c * s for c in p), r * s * (girth if k in TORSO else 1.0)) for k, (p, r) in BODY.items()})
+    if hem is not None:
+        j["hem"] = ((0, 0, hem), j["hem"][1])
+    arm, own = humanoid(name + "_rig", root, j)
     own["hem"] = "hips"
-    skin_piece("june_jacket", arm, j, [("hem", "pelvis"), ("pelvis", "spine"), ("spine", "chest")]
+    skin_piece(name + "_top", arm, j, [("hem", "pelvis"), ("pelvis", "spine"), ("spine", "chest")]
                + limbs([("chest", "shoulder.{s}"), ("shoulder.{s}", "elbow.{s}"), ("elbow.{s}", "wrist.{s}")]),
-               own, jacket, radius_scale=1.12, radii={"pelvis": 0.15, "wrist.L": 0.05, "wrist.R": 0.05, "chest": 0.15})
-    skin_piece("june_pants", arm, j, limbs([("pelvis", "hip.{s}"), ("hip.{s}", "knee.{s}"), ("knee.{s}", "ankle.{s}")]),
-               own, pants, radii={"pelvis": 0.1})
-    skin_piece("june_boots", arm, j, limbs([("ankle.{s}", "toe.{s}")]), own, boots, radius_scale=1.15)
+               own, top, radius_scale=1.12,
+               radii={"pelvis": 0.15 * s * girth, "wrist.L": 0.05 * s, "wrist.R": 0.05 * s, "chest": 0.15 * s * girth})
+    skin_piece(name + "_pants", arm, j, limbs([("pelvis", "hip.{s}"), ("hip.{s}", "knee.{s}"), ("knee.{s}", "ankle.{s}")]),
+               own, pants, radii={"pelvis": 0.1 * s})
+    skin_piece(name + "_boots", arm, j, limbs([("ankle.{s}", "toe.{s}")]), own, boots, radius_scale=1.15)
     # hands start inside the sleeve (elbow), so the Skin modifier's rounded caps never leave a gap at the cuff
-    skin_piece("june_hands", arm, j, limbs([("elbow.{s}", "wrist.{s}"), ("wrist.{s}", "palm.{s}"), ("palm.{s}", "tips.{s}"),
-                                             ("palm.{s}", "thumb.{s}")]),
-               own, skin, radii={"wrist.L": 0.03, "wrist.R": 0.03, "elbow.L": 0.03, "elbow.R": 0.03})
-    skin_piece("june_neck", arm, j, [("neck", "head")], own, skin)
-    # jacket details on the chest bone: collar, zip, hood
-    chest = bone_empty("june_chest", arm, "chest", (0, 0, 0.74))
-    obj("torus", "collar", (0, 0, 0.08), (0.085, 0.08, 0.11), jacket, parent=chest, major_radius=1, minor_radius=0.35)
-    obj("cylinder", "zip", (0, -0.165, -0.12), (0.006, 0.006, 0.16), mat("zip", "#3a2a22", 0.4, brush=False), parent=chest)
-    # head
-    hd = bone_empty("june_head", arm, "head", (0, 0, 1.08))
+    skin_piece(name + "_hands", arm, j, limbs([("elbow.{s}", "wrist.{s}"), ("wrist.{s}", "palm.{s}"), ("palm.{s}", "tips.{s}"),
+                                                ("palm.{s}", "thumb.{s}")]),
+               own, skin, radii={k: 0.03 * s for k in ("wrist.L", "wrist.R", "elbow.L", "elbow.R")})
+    skin_piece(name + "_neck", arm, j, [("neck", "head")], own, skin)
+    chest = bone_empty(name + "_chest", arm, "chest", j["chest"][0])
+    obj("torus", "collar", (0, 0, 0.08 * s), (0.085 * s * girth, 0.08 * s * girth, 0.11 * s), top, parent=chest,
+        major_radius=1, minor_radius=0.35)
+    hd = bone_empty(name + "_head", arm, "head", (0, 0, 0.9 * s + 0.18))
     skull = obj("uv_sphere", "skull", (0, 0, 0), (1, 1, 1), skin, parent=hd, segments=48, ring_count=32)
-    # child head: round cranium, soft cheeks, small chin
+    # round cranium, soft cheeks, small chin
     shape_mesh(skull, lambda x, y, z: (x * 0.2 * (1 - 0.16 * max(0, -z) ** 1.5), y * 0.19 - 0.02 * max(0, -z) * (y < 0),
                                        z * 0.21))
-    obj("uv_sphere", "ear", (0.195, 0.0, -0.01), (0.025, 0.02, 0.04), skin, parent=hd)
-    obj("uv_sphere", "ear", (-0.195, 0.0, -0.01), (0.025, 0.02, 0.04), skin, parent=hd)
-    obj("uv_sphere", "nose", (0, -0.2, -0.035), (0.022, 0.02, 0.018), skin, parent=hd)
     for sx in (-1, 1):
+        obj("uv_sphere", "ear", (sx * 0.195, 0.0, -0.01), (0.025, 0.02, 0.04), skin, parent=hd)
         obj("uv_sphere", "cheek", (sx * 0.11, -0.16, -0.065), (0.035, 0.012, 0.022),
             mat("blush", "#f2917f", 0.6, brush=False), parent=hd)
+    obj("uv_sphere", "nose", (0, -0.2, -0.035), (0.022 * nose, 0.02 * nose, 0.018 * nose), skin, parent=hd)
     mouth = obj("uv_sphere", "mouth", (0, -0.178, -0.1), (0.038, 0.012, 0.006), mat("mouth", "#6e1f2b", 0.5, brush=False),
                 parent=hd)
     obj("uv_sphere", "teeth", (0, -0.15, 0.55), (0.75, 0.5, 0.35), mat("teeth", "#f6f1e7", 0.4, brush=False), parent=mouth)
-    gaze, lids = eyes(hd, skin, 0.07, -0.142, 0.0, 0.05, "#5e8f4c")
-    brows = []
+    gaze, lids = eyes(hd, skin, 0.07, -0.142, 0.0, 0.05, iris)
+    brow_m, brows = mat(name + "_brow", brow_hex, 0.6), []
     for sx in (-1, 1):
         b = empty("brow", (sx * 0.072, -0.168, 0.085), parent=hd)
-        strand("brow", [(-0.035, 0, -0.004 * sx), (0, -0.004, 0.006), (0.035, 0, -0.002 * sx)], 0.009, hair, parent=b, tip=0.4)
+        strand("brow", [(-0.035, 0, -0.004 * sx), (0, -0.004, 0.006), (0.035, 0, -0.002 * sx)], 0.009 * (1 + (girth - 1) * 3),
+               brow_m, parent=b, tip=0.4)
         brows.append(b)
+    return {"root": root, "rig": arm, "head": hd, "chest": chest, "mouth": mouth, "gaze": gaze, "lids": lids, "brows": brows,
+            "lantern": None}
+
+
+def june(loc, parent=None):
+    h = person("june", loc, parent, "#f3c08c", "#f2862a", "#3d4666", "#5a3d2b", "#5e8f4c", "#5b3a29")
+    hd, hair = h["head"], mat("june_hair", "#5b3a29", 0.55)
+    obj("cylinder", "zip", (0, -0.165, -0.12), (0.006, 0.006, 0.16), mat("zip", "#3a2a22", 0.4, brush=False), parent=h["chest"])
     # hair: a cap that leaves the face free, then clumps for fringe, side locks and ponytail
     cap = obj("uv_sphere", "hair_cap", (0, 0.012, 0.015), (0.215, 0.205, 0.225), hair, parent=hd, segments=48, ring_count=32)
     cut_mesh(cap, lambda x, y, z: not (y < -0.25 and z < 0.55 - 0.3 * abs(x)))
@@ -199,13 +213,35 @@ def june(loc, parent=None):
         strand("fringe", pts, r, hair, parent=hd)
     obj("torus", "hair_tie", (0, 0.19, 0.1), (0.035, 0.035, 0.035), mat("tie", "#d64545", 0.5, brush=False),
         rot=(rad(80), 0, 0), parent=hd, major_radius=1, minor_radius=0.4)
-    pony = empty("ponytail", (0, 0.2, 0.1), parent=hd)
+    h["pony"] = empty("ponytail", (0, 0.2, 0.1), parent=hd)
     for dx, dz, r in [(0, 0, 0.05), (0.03, -0.02, 0.04), (-0.03, -0.01, 0.04), (0.0, 0.02, 0.035)]:
         strand("pony", [(0, 0, 0), (dx * 0.5, 0.08, dz + 0.02), (dx, 0.13, dz - 0.1), (dx * 1.5, 0.12, dz - 0.25)], r, hair,
-               parent=pony)
-    lantern = None
-    h = {"root": root, "rig": arm, "head": hd, "mouth": mouth, "gaze": gaze, "lids": lids, "brows": brows,
-         "pony": pony, "lantern": lantern}
+               parent=h["pony"])
+    return h
+
+
+def casimir(loc, parent=None):
+    """The old lighthouse keeper: tall, round, white beard, navy coat and captain's cap."""
+    h = person("casimir", loc, parent, "#eab894", "#2f4b7c", "#3a3a44", "#2b211c", "#5a7fa8", "#e8e8e8",
+               s=1.3, girth=1.3, hem=0.32, nose=1.6)
+    hd, white = h["head"], mat("casimir_hair", "#e8e8e8", 0.7)
+    gold, navy = mat("gold", "#d9a93b", 0.3, metal=0.8, brush=0.4), mat("cap_navy", "#22324f", 0.6)
+    for k in range(3):  # brass buttons
+        obj("uv_sphere", "button", (0, -0.21, -0.02 - k * 0.12), (0.018, 0.01, 0.018), gold, parent=h["chest"])
+    obj("uv_sphere", "beard", (0, -0.1, -0.16), (0.18, 0.13, 0.17), white, parent=hd)
+    for sx in (-1, 0, 1):
+        strand("beard_tuft", [(sx * 0.08, -0.15, -0.2), (sx * 0.09, -0.16, -0.3), (sx * 0.05, -0.12, -0.38)], 0.05, white, parent=hd)
+    for sx in (-1, 1):
+        strand("moustache", [(0, -0.2, -0.07), (sx * 0.06, -0.2, -0.075), (sx * 0.11, -0.17, -0.11)], 0.022, white, parent=hd,
+               tip=0.2)
+        strand("side_hair", [(sx * 0.19, 0.02, 0.06), (sx * 0.21, 0.0, -0.02), (sx * 0.18, -0.04, -0.1)], 0.04, white, parent=hd)
+    obj("cylinder", "cap", (0, 0.01, 0.17), (0.205, 0.205, 0.06), navy, parent=hd, vertices=48)
+    obj("cylinder", "cap_top", (0, 0.02, 0.24), (0.23, 0.22, 0.03), navy, rot=(rad(-6), 0, 0), parent=hd, vertices=48, bevel=0.02)
+    brim = obj("cylinder", "brim", (0, -0.15, 0.125), (0.16, 0.12, 0.01), mat("brim", "#14141a", 0.3, brush=False),
+               rot=(rad(12), 0, 0), parent=hd, vertices=48)
+    cut_mesh(brim, lambda x, y, z: y <= 0.1)
+    obj("uv_sphere", "badge", (0, -0.2, 0.19), (0.03, 0.01, 0.022), gold, parent=hd)
+    h["mouth"].location.z = -0.115  # sits between moustache and beard
     return h
 
 
@@ -231,7 +267,8 @@ def pose(h, bones):
 
 def talk(h, amount):
     """amount 0..1 from the voice envelope."""
-    h["mouth"].scale = (0.038 - 0.008 * amount, 0.012, 0.006 + 0.03 * amount)
+    x, y, z = h.get("mouth_scale", (0.038, 0.012, 0.006))
+    h["mouth"].scale = (x * (1 - 0.2 * amount), y, z * (1 + 5 * amount))
 
 
 # ---------------------------------------------------------------- Bolt (a toaster with legs)
@@ -291,3 +328,89 @@ def bolt_face(h, open_=1.0, mood="neutral", amount=0.0):
     for e in h["leds"]:
         e.scale = (0.04, 0.008, 0.055 * max(0.08, open_) * (0.6 if mood == "happy" else 1.0))
     h["mouth"].scale = (0.06 - 0.015 * amount, 0.008, 0.012 + 0.035 * amount)
+
+
+# ---------------------------------------------------------------- Lumi (a fallen star)
+def lumi(loc, parent=None):
+    glow = mat("lumi_glow", "#ffd93b", 0.4, emit="#ffcf33", strength=1.2, brush=0.4)
+    root = empty("lumi", loc, parent)
+    body = empty("lumi_body", (0, 0, 0), root)
+    cu = bpy.data.curves.new("lumi_star", "CURVE")
+    cu.dimensions, cu.fill_mode, cu.extrude, cu.bevel_depth, cu.bevel_resolution = "2D", "BOTH", 0.035, 0.04, 6
+    sp = cu.splines.new("POLY")
+    sp.points.add(9)
+    for i, pt in enumerate(sp.points):
+        r = 0.2 if i % 2 == 0 else 0.1
+        a = rad(90 + 36 * i)
+        pt.co = (r * math.cos(a), r * math.sin(a), 0, 1)
+    sp.use_cyclic_u = True
+    star = link(bpy.data.objects.new("lumi_star", cu), body)
+    star.rotation_euler.x = rad(90)            # front face looks at -Y like everybody else
+    star.data.materials.append(glow)
+    face = empty("lumi_face", (0, 0, 0), body)
+    gaze, lids = eyes(face, glow, 0.05, -0.088, 0.015, 0.034, "#3b2410", lid_color=glow)
+    mouth = obj("uv_sphere", "mouth", (0, -0.084, -0.045), (0.022, 0.008, 0.005), mat("mouth", "#6e1f2b", 0.5, brush=False),
+                parent=face)
+    for sx in (-1, 1):
+        obj("uv_sphere", "blush", (sx * 0.085, -0.08, -0.03), (0.018, 0.005, 0.01), mat("lumi_blush", "#ff8a3c", 0.6, brush=False),
+            parent=face)
+    sparkles = empty("sparkles", (0, 0, 0), root)
+    spark = mat("sparkle", "#fff6c4", emit="#fff6c4", strength=8, brush=False)
+    for k in range(6):
+        a = rad(60 * k)
+        obj("ico_sphere", "sparkle", (0.3 * math.cos(a), 0.12 * math.sin(a), 0.3 * math.sin(a)), (0.012, 0.012, 0.012), spark,
+            parent=sparkles, subdivisions=1)
+    light("lumi_light", "POINT", (0, -0.15, 0), 25, (1.0, 0.85, 0.4), 0.15, parent=root)
+    return {"root": root, "body": body, "mouth": mouth, "gaze": gaze, "lids": lids, "sparkles": sparkles,
+            "mouth_scale": (0.022, 0.008, 0.005)}
+
+
+# ---------------------------------------------------------------- The Fog Man
+def ghost_mat():
+    """Real volumetric fog (no surface): soft, see-through, catches the light."""
+    m = bpy.data.materials.new("fog")
+    nt = m.node_tree
+    n, l = nt.nodes, nt.links
+    n.remove(n.get("Principled BSDF"))
+    vol, noise, ramp = n.new("ShaderNodeVolumePrincipled"), n.new("ShaderNodeTexNoise"), n.new("ShaderNodeValToRGB")
+    noise.inputs["Scale"].default_value = 6
+    noise.inputs["Detail"].default_value = 4
+    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.35, 0.65
+    vol.inputs["Color"].default_value = (0.62, 0.7, 0.86, 1)
+    vol.inputs["Emission Color"].default_value = (0.45, 0.55, 0.8, 1)
+    vol.inputs["Emission Strength"].default_value = 0.6
+    mul = n.new("ShaderNodeMath")
+    mul.operation, mul.inputs[1].default_value = "MULTIPLY", 9.0
+    l.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    l.new(ramp.outputs["Color"], mul.inputs[0])
+    l.new(mul.outputs[0], vol.inputs["Density"])
+    l.new(vol.outputs[0], n.get("Material Output").inputs["Volume"])
+    return m
+
+
+def fogman(loc, parent=None):
+    """A drifting column of fog puffs with a cloudy head, a dark face and two glowing eyes."""
+    fog, void = ghost_mat(), mat("fog_void", "#10142a", 0.9, brush=False)
+    eye = mat("fog_eye", "#bff4ff", emit="#bff4ff", strength=12, brush=False)
+    root = empty("fogman", loc, parent)
+    body = empty("fog_body", (0, 0, 0), root)
+    for k, (dx, dy, z, r) in enumerate([(0.0, 0.05, 0.25, 0.16), (0.06, 0.0, 0.45, 0.22), (-0.05, 0.03, 0.66, 0.27),
+                                        (0.03, 0.0, 0.9, 0.3), (-0.02, 0.02, 1.12, 0.27), (0.12, 0.05, 1.0, 0.2),
+                                        (-0.14, 0.04, 0.8, 0.2), (0.0, 0.04, 1.42, 0.24), (0.13, 0.06, 1.5, 0.16),
+                                        (-0.13, 0.06, 1.52, 0.15), (0.0, 0.08, 1.62, 0.15)]):
+        obj("uv_sphere", "puff", (dx, dy, z), (r * 1.15, r, r), fog, parent=body, segments=24, ring_count=12)
+    obj("uv_sphere", "face_void", (0, -0.17, 1.43), (0.15, 0.06, 0.15), void, parent=body)
+    eyes_ = [obj("uv_sphere", "fog_eye", (sx * 0.06, -0.225, 1.46), (0.028, 0.01, 0.018), eye, parent=body) for sx in (-1, 1)]
+    arms = []
+    for sx in (-1, 1):
+        a = empty("fog_arm", (sx * 0.26, 0, 1.15), parent=body)
+        strand("arm", [(0, 0, 0), (sx * 0.12, -0.05, -0.12), (sx * 0.18, -0.1, -0.32), (sx * 0.2, -0.12, -0.48)], 0.08, fog,
+               parent=a, tip=0.15)
+        arms.append(a)
+    wisps = empty("wisps", (0, 0, 0.2), parent=root)
+    for k in range(5):  # trailing fog drifting backwards
+        a = rad(360 / 5 * k)
+        x, z = 0.15 * math.cos(a), 0.3 + 0.25 * k
+        strand("wisp", [(x, 0.15, z), (x * 1.5, 0.45, z + 0.05), (x * 2.0, 0.8, z + 0.12)], 0.08, fog, parent=wisps, tip=0.3)
+    light("fog_light", "POINT", (0, -0.6, 1.2), 12, (0.65, 0.8, 1.0), 0.3, parent=root)
+    return {"root": root, "body": body, "eyes": eyes_, "arms": arms, "wisps": wisps}
