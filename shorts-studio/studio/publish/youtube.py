@@ -13,7 +13,10 @@ def auth():
     from google_auth_oauthlib.flow import InstalledAppFlow
     if not CLIENT_SECRET.exists():
         raise RuntimeError(f"{CLIENT_SECRET} fehlt – siehe docs/platform-setup.md (Google Cloud, OAuth-Client 'Desktop').")
-    creds = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET), SCOPES).run_local_server(port=0)
+    print("Starte Google-Anmeldung ...", flush=True)
+    creds = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET), SCOPES).run_local_server(
+        port=0, authorization_prompt_message="Öffnet sich kein Browser, diesen Link im Browser öffnen:\n{url}\n",
+        success_message="Anmeldung fertig – dieses Fenster kann zu.")
     _save(creds)
     return creds
 
