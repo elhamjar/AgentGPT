@@ -99,6 +99,8 @@ def _chatterbox_model():
     except ImportError as e:  # chatterbox is installed with --no-deps, so a missing helper package shows up here
         raise RuntimeError(f"Chatterbox ist unvollständig installiert: Paket '{e.name}' fehlt. "
                            "Siehe README, Abschnitt Chatterbox, Schritt 4.") from e
+    if torch.version.hip:  # AMD: MIOpen kernels crash with miopenStatusUnknownError on RDNA3; plain PyTorch ops work
+        torch.backends.cudnn.enabled = False
     # ROCm builds (AMD Radeon) report their GPU through torch.cuda as well
     return ChatterboxMultilingualTTS.from_pretrained(device="cuda" if torch.cuda.is_available() else "cpu")
 
