@@ -1,5 +1,8 @@
 # 🎬 Shorts Studio
 
+> Uses **YouTube API Services** – [YouTube Terms of Service](https://www.youtube.com/t/terms) ·
+> [Privacy Policy](PRIVACY.md) · [Terms of Use](TERMS.md) · [Google Privacy Policy](https://policies.google.com/privacy)
+
 Automatische, **interaktive Cartoon-Shorts** für YouTube Shorts, Instagram Reels und TikTok.
 
 Eine verzweigte Geschichte wird komplett vorab animiert (Erzähler-Stimme, Musik, Untertitel,

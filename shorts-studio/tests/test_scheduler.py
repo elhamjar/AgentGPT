@@ -87,3 +87,14 @@ def test_overdue_levels_still_get_voting_time(offline, tmp_path):
     assert [r[0] for r in con.execute("SELECT episode_id FROM posts")] == ["e1"]
     scheduler.run_once(con, now=late + timedelta(hours=12), render=fake_render)
     assert con.execute("SELECT COUNT(*) FROM posts").fetchone()[0] == 2
+
+
+def test_stats_older_than_30_days_are_deleted(offline, tmp_path):
+    con = db.connect(tmp_path / "s.db")
+    t0 = datetime(2026, 12, 20, 18, 0)
+    scheduler.create_series(con, STORY_PATH, t0, 24, ["youtube"])
+    scheduler.run_once(con, now=t0 + timedelta(minutes=1), render=fake_render)
+    con.execute("INSERT INTO stats VALUES (1, '2026-11-01T00:00:00', 1, 0, 0, 0)")
+    scheduler.poll_stats(con, t0 + timedelta(hours=1), [])
+    assert [r[0] for r in con.execute("SELECT fetched_at FROM stats")] and \
+        not con.execute("SELECT 1 FROM stats WHERE fetched_at < '2026-11-20'").fetchall()

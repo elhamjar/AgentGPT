@@ -155,6 +155,8 @@ def poll_stats(con, now, log, max_age_min=STATS_EVERY_MIN):
         with con:
             con.execute("INSERT INTO stats VALUES (?,?,?,?,?,?)", (p["id"], now.isoformat(timespec="seconds"),
                         s["views"], s["likes"], s["comments"], s["shares"]))
+    with con:  # YouTube API policy: API data older than 30 days is deleted (see PRIVACY.md)
+        con.execute("DELETE FROM stats WHERE fetched_at < ?", ((now - timedelta(days=30)).isoformat(timespec="seconds"),))
 
 
 def run_once(con, now=None, render=render_episode) -> list:
