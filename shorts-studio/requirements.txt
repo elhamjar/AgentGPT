@@ -1,0 +1,15 @@
+# Kern (Rendern, Scheduler)
+numpy>=1.26
+Pillow>=10.1
+requests>=2.31
+piper-tts>=1.3  # Sprecher; Stimmen: python -m studio voices
+# optional Chatterbox (bessere Stimme, braucht PyTorch): Installation siehe README, nicht über diese Datei
+# Dashboard
+streamlit>=1.40
+# YouTube-Upload
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
+# optional: neue Geschichten per LLM (python -m studio story-new)
+anthropic>=0.40
+# Tests
+pytest>=8
