@@ -176,6 +176,23 @@ Steht `ELEVENLABS_API_KEY` in `.env`, spricht automatisch ElevenLabs (sonst Pipe
   Jede Antwort wird in `output/tts-cache/` gespeichert: neu rendern kostet nichts, nur geänderter Text.
 - **Lizenz:** Für monetarisierte Videos brauchst du einen bezahlten Plan (im Gratis-Plan keine kommerzielle Nutzung).
 
+## 3D-Look (Blender, malerisch)
+
+Eine Geschichte mit `"style": "3d"` (z. B. `stories/gullrock.json`) wird als stilisierte 3D-Animation im
+Malstil gerendert: Blender baut Figuren und Kulissen selbst (keine fremden Modelle), Untertitel, Hook und
+Ton kommen wie bisher vom Programm.
+
+1. Blender 5.x installieren: `winget install BlenderFoundation.Blender` (oder von blender.org).
+   Wird es nicht gefunden, den Pfad zu `blender.exe` als `BLENDER=` in `.env` eintragen.
+2. Grafikkarte: in Blender einmal *Edit → Preferences → System → Cycles Render Devices → HIP* wählen
+   (AMD) und die Karte anhaken, dann *Save Preferences*.
+3. Testen: `python -m studio render stories/gullrock.json --episode e1 --style 3d --preview`
+   (halbe Auflösung, schnell). Ohne `--preview` in voller Qualität.
+
+- Blender rendert 12 Bilder pro Sekunde; bricht ein Render ab, macht der nächste Aufruf dort weiter
+  (Zwischenbilder in `output/<folge>.plates/`, werden nach Erfolg gelöscht).
+- `--style 2d` erzwingt den gezeichneten Stil, `STUDIO_STYLE=2d` in `.env` für alle Geschichten.
+
 ## Eigene Musik / eigene Geschichten
 
 - **Musik:** eigene Tracks (mp3/wav/ogg/flac/m4a, nur mit passender Lizenz!) in `music/` legen – jede Episode

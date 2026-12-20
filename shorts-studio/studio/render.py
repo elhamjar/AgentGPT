@@ -54,7 +54,9 @@ def frame_amplitude(voice, n_frames):
     return np.clip(rms / ref, 0, 1)
 
 
-def render_episode(story, episode_id, out_path=None, max_seconds=None, engine=None) -> Path:
+def render_episode(story, episode_id, out_path=None, max_seconds=None, engine=None, style=None, preview=False) -> Path:
+    """style: '2d' (drawn) or '3d' (Blender); default from STUDIO_STYLE or the story's "style" field."""
+    style = style or os.environ.get("STUDIO_STYLE") or story.get("style", "2d")
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg nicht gefunden – bitte installieren (siehe README).")
     out_path = Path(out_path or out_dir() / story["id"] / f"{episode_id}.mp4")
@@ -96,6 +98,12 @@ def render_episode(story, episode_id, out_path=None, max_seconds=None, engine=No
             "endcard_at": lines[-1]["start"],
             "part": "FINALE" if ep.get("ending") else f"PART {level + 1}/{story_mod.depth(story)}",
         }
+        plates_dir = out_path.with_name(out_path.stem + ".plates")
+        if style == "3d":
+            from . import plates
+            size = (animate.W // 2, animate.H // 2) if preview else (animate.W, animate.H)
+            plates.render(tl, plates_dir, size, samples=12 if preview else 24)
+            tl["plate"] = plates.loader(plates_dir, (animate.W, animate.H))
         part_path = out_path.with_name(out_path.name + ".part")
         cmd = ["ffmpeg", "-y", "-v", "error",
                "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{animate.W}x{animate.H}", "-r", str(animate.FPS), "-i", "-",
@@ -119,4 +127,5 @@ def render_episode(story, episode_id, out_path=None, max_seconds=None, engine=No
             part_path.unlink(missing_ok=True)
             raise RuntimeError(f"ffmpeg fehlgeschlagen: {err[-500:]}")
     os.replace(part_path, out_path)  # atomic: never leave a half-written video behind
+    shutil.rmtree(plates_dir, ignore_errors=True)  # 3D frames are only kept to resume an interrupted render
     return out_path

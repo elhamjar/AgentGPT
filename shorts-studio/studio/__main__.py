@@ -16,6 +16,8 @@ def main(argv=None):
     r.add_argument("story")
     r.add_argument("--episode", help="nur diese Episode, z. B. e1")
     r.add_argument("--seconds", type=float, help="nur die ersten N Sekunden (Test)")
+    r.add_argument("--style", choices=["2d", "3d"], help="Zeichenstil (Standard: aus der Geschichte)")
+    r.add_argument("--preview", action="store_true", help="3D in halber Auflösung, schneller (zum Ansehen)")
     s = sub.add_parser("schedule", help="neue Serie mit Release-Zeiten anlegen")
     s.add_argument("story")
     s.add_argument("--start", required=True, help='erste Folge, z. B. "2026-12-20 18:00"')
@@ -37,7 +39,7 @@ def main(argv=None):
         story = story_mod.load(args.story)
         for eid in [args.episode] if args.episode else list(story["episodes"]):
             print(f"Rendere {eid} ...", flush=True)
-            print(" ->", render_episode(story, eid, max_seconds=args.seconds))
+            print(" ->", render_episode(story, eid, max_seconds=args.seconds, style=args.style, preview=args.preview))
     elif args.cmd == "schedule":
         start = datetime.fromisoformat(args.start.replace(" ", "T"))
         sid = scheduler.create_series(db.connect(), args.story, start, args.every_hours, args.platforms.split(","))

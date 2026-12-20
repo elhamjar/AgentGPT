@@ -11,6 +11,12 @@ from studio import story as story_mod  # noqa: E402
 STORY_PATH = ROOT / "stories" / "gullrock.json"
 
 
+@pytest.fixture(autouse=True)
+def drawn_style(monkeypatch):
+    """Tests render the fast 2D style; 3D needs Blender."""
+    monkeypatch.setenv("STUDIO_STYLE", "2d")
+
+
 @pytest.fixture
 def story():
     return story_mod.load(STORY_PATH)

@@ -45,7 +45,7 @@ Stand: 19.12.2026 · ✅ = erledigt · ⬜ = offen · 🔑 = braucht deine Konte
 
 ## Phase 3 – Schönere Animation
 
-- [ ] Blender-Pipeline (headless `blender -b`) mit Figuren/Kulissen aus CC0-Quellen (Kenney, Quaternius, Poly Haven)
+- [x] Blender-Pipeline (headless `blender -b`): stilisierte 3D-Figuren und 8 Kulissen, selbst gebaut, malerischer Look (Kuwahara), Mund nach Stimme – `"style": "3d"`
 - [ ] blendswap: nur Modelle mit **CC-0** oder **CC-BY** (dann Namensnennung) – jede Quelle in `CREDITS.md` mit Link und Lizenz
 - [ ] Lippensynchron per Rhubarb Lip Sync statt Lautstärke-Mund
 - [ ] Wort-Zeiten per Whisper-Alignment statt Schätzung, wenn mit Piper gerendert wird (mit ElevenLabs bereits exakt)

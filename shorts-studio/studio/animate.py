@@ -540,18 +540,21 @@ def frame(t, tl) -> Image.Image:
     cache = tl.setdefault("_cache", {})
     lines = tl["lines"]
     line = next((ln for ln in reversed(lines) if ln["start"] <= t), lines[0])
-    bg = background(line["bg"])
-    ox = PAD + int(PAD * 0.8 * math.sin(t * 0.21))
-    oy = PAD + int(PAD * 0.6 * math.cos(t * 0.17))
-    img = bg.crop((ox, oy, ox + W, oy + H))
-
-    fi = min(int(t * FPS), len(tl["amp"]) - 1)
     chars = tl["story"]["characters"]
-    draw_cast(img, line.get("cast", []), chars, line["speaker"], t, float(tl["amp"][fi]), line.get("mood", "mysterious"))
-    if line["bg"] == "meer_nacht" and line.get("cast"):  # rowing boat in front of the characters
-        d = ImageDraw.Draw(img)
-        d.polygon([(60, FEET - 120), (930, FEET - 120), (820, FEET + 60), (170, FEET + 60)], fill=(120, 76, 46), outline=INK, width=8)
-        d.line((90, FEET - 70, 900, FEET - 70), fill=(90, 56, 34), width=8)
+    if "plate" in tl:  # 3D style: Blender already rendered set and characters
+        img = tl["plate"](t)
+    else:
+        bg = background(line["bg"])
+        ox = PAD + int(PAD * 0.8 * math.sin(t * 0.21))
+        oy = PAD + int(PAD * 0.6 * math.cos(t * 0.17))
+        img = bg.crop((ox, oy, ox + W, oy + H))
+        fi = min(int(t * FPS), len(tl["amp"]) - 1)
+        draw_cast(img, line.get("cast", []), chars, line["speaker"], t, float(tl["amp"][fi]), line.get("mood", "mysterious"))
+        if line["bg"] == "meer_nacht" and line.get("cast"):  # rowing boat in front of the characters
+            d = ImageDraw.Draw(img)
+            d.polygon([(60, FEET - 120), (930, FEET - 120), (820, FEET + 60), (170, FEET + 60)], fill=(120, 76, 46), outline=INK,
+                      width=8)
+            d.line((90, FEET - 70, 900, FEET - 70), fill=(90, 56, 34), width=8)
 
     if t >= tl["endcard_at"]:
         if "end" not in cache:

@@ -21,6 +21,11 @@ def tree(idblock):
 _MATS = {}
 
 
+def reset():
+    """Forget cached materials (call after read_factory_settings wiped the scene)."""
+    _MATS.clear()
+
+
 def mat(name, color, rough=0.7, metal=0.0, emit=None, strength=0.0, brush=True, sss=0.0):
     """Principled material whose colour is broken into dabs (dark-cool / base / light-warm) like paint strokes.
 

@@ -195,9 +195,12 @@ def person(name, loc, parent, skin_hex, top_hex, pants_hex, boots_hex, iris, bro
             "lantern": None}
 
 
-def june(loc, parent=None):
-    h = person("june", loc, parent, "#f3c08c", "#f2862a", "#3d4666", "#5a3d2b", "#5e8f4c", "#5b3a29")
-    hd, hair = h["head"], mat("june_hair", "#5b3a29", 0.55)
+def june(loc, parent=None, spec=None):
+    spec = spec or {}
+    hair_hex = spec.get("hair", "#5b3a29")
+    h = person("june", loc, parent, spec.get("skin", "#f3c08c"), spec.get("color", "#f2862a"), "#3d4666", "#5a3d2b", "#5e8f4c",
+               hair_hex)
+    hd, hair = h["head"], mat("june_hair", hair_hex, 0.55)
     obj("cylinder", "zip", (0, -0.165, -0.12), (0.006, 0.006, 0.16), mat("zip", "#3a2a22", 0.4, brush=False), parent=h["chest"])
     # hair: a cap that leaves the face free, then clumps for fringe, side locks and ponytail
     cap = obj("uv_sphere", "hair_cap", (0, 0.012, 0.015), (0.215, 0.205, 0.225), hair, parent=hd, segments=48, ring_count=32)
@@ -220,11 +223,13 @@ def june(loc, parent=None):
     return h
 
 
-def casimir(loc, parent=None):
+def casimir(loc, parent=None, spec=None):
     """The old lighthouse keeper: tall, round, white beard, navy coat and captain's cap."""
-    h = person("casimir", loc, parent, "#eab894", "#2f4b7c", "#3a3a44", "#2b211c", "#5a7fa8", "#e8e8e8",
-               s=1.3, girth=1.3, hem=0.32, nose=1.6)
-    hd, white = h["head"], mat("casimir_hair", "#e8e8e8", 0.7)
+    spec = spec or {}
+    hair_hex = spec.get("hair", "#e8e8e8")
+    h = person("casimir", loc, parent, spec.get("skin", "#eab894"), spec.get("color", "#2f4b7c"), "#3a3a44", "#2b211c", "#5a7fa8",
+               hair_hex, s=1.3, girth=1.3, hem=0.32, nose=1.6)
+    hd, white = h["head"], mat("casimir_hair", hair_hex, 0.7)
     gold, navy = mat("gold", "#d9a93b", 0.3, metal=0.8, brush=0.4), mat("cap_navy", "#22324f", 0.6)
     for k in range(3):  # brass buttons
         obj("uv_sphere", "button", (0, -0.21, -0.02 - k * 0.12), (0.018, 0.01, 0.018), gold, parent=h["chest"])
