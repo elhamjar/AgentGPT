@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<title>Lichess-Bot</title>
+<style>
+  :root { --ink:#101a2c; --light:#e4eaf1; --steel:#607f9f; --lilac:#b7abf7; --win:#7fe0b8; --loss:#ff9d9d }
+  * { box-sizing:border-box; margin:0 }
+  html,body { height:100% }
+  body { font:400 15px/1.45 Bahnschrift,"Segoe UI",sans-serif; color:var(--light); background:var(--ink); overflow:hidden; user-select:none }
+  /* Große Figuren hinter dem Glas */
+  .scene { position:fixed; inset:0; background:linear-gradient(140deg,#2c4a6d,#16243c 48%,#43387c) }
+  .scene i { position:absolute; font:normal 620px/1 "Segoe UI Symbol","DejaVu Sans",serif }
+  .scene i:first-child { left:560px; top:-110px; color:#8576dd; transform:rotate(14deg) }
+  .scene i:last-child { left:-150px; top:170px; color:#6fa3d8; transform:rotate(-16deg) }
+  .bar { position:relative; height:44px; display:flex; align-items:center; padding:0 10px 0 22px; font-size:14px }
+  .bar b { flex:1; font-weight:600; line-height:44px }
+  .bar button { width:38px; height:30px; border:0; border-radius:8px; background:none; color:inherit; font-size:16px }
+  .bar button:hover { background:#ffffff2b }
+  main { position:relative; display:grid; grid-template-columns:auto minmax(300px,1fr); gap:20px; padding:4px 22px 22px; height:calc(100% - 44px) }
+  .glass { position:relative; border-radius:26px; border:1px solid #ffffff4d; background:linear-gradient(160deg,#ffffff3d,#ffffff14 42%,#ffffff1f);
+    backdrop-filter:blur(26px) saturate(1.5); box-shadow:inset 0 1px 0 #ffffffa6, inset 0 -18px 40px #ffffff12, 0 24px 60px #050a1580 }
+  .glass::before { content:""; position:absolute; inset:1px 1px auto; height:34%; border-radius:25px 25px 60% 60%/25px 25px 34px 34px; background:linear-gradient(#ffffff3b,#ffffff05); pointer-events:none }
+  .table { padding:16px; height:100%; aspect-ratio:1/1.0; max-width:calc(100vw - 370px); display:grid; place-items:center }
+  #board { width:100%; aspect-ratio:1; border-radius:12px; overflow:hidden; box-shadow:0 8px 26px #050a1599; position:relative }
+  #board svg { display:block; width:100%; height:100% }
+  .side { background:linear-gradient(160deg,#5a669280,#101a2ca6 45%,#1b2140a6); padding:26px; display:flex; flex-direction:column; gap:18px; min-height:0 }
+  .side > * { position:relative }
+  h1 { font-weight:600; font-size:29px; line-height:1.15; text-wrap:balance; overflow-wrap:anywhere }
+  p { color:#e4eaf1 }
+  .score { display:grid; grid-template-columns:repeat(3,1fr); text-align:center; padding:14px 0; border-block:1px solid #ffffff33 }
+  .score strong { display:block; font-size:34px; line-height:1.1; font-weight:600; font-variant-numeric:tabular-nums }
+  .push { margin-top:auto }
+  .main { width:100%; padding:15px; border-radius:16px; border:1px solid #ffffff99; font:inherit; font-size:17px; font-weight:600; color:#1b1740;
+    background:linear-gradient(#f1eeff,#c5bbfa 49%,#a898f2 51%,#c8bffb); box-shadow:inset 0 1px 0 #fff,0 10px 24px #0a103066; cursor:pointer }
+  .main:hover { filter:brightness(1.06) } .main:active { transform:translateY(1px) }
+  .main:disabled { filter:grayscale(.7) brightness(.8); cursor:default }
+  .link { border:0; background:none; color:var(--light); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer; padding:4px 0; text-align:left }
+  label { display:flex; gap:12px; align-items:center; cursor:pointer }
+  input[type=checkbox] { width:20px; height:20px; accent-color:var(--lilac) }
+  input[type=password] { width:100%; padding:13px 15px; border-radius:13px; border:1px solid #ffffff66; background:#0b132459; color:#fff; font:inherit }
+  ::placeholder { color:#b9c6d8 }
+  :focus-visible { outline:3px solid #fff; outline-offset:2px }
+  .error { color:#ffc4c4 } .error:empty, [hidden] { display:none !important }
+</style>
+<div class="scene" aria-hidden="true"><i>♛</i><i>♞</i></div>
+<header class="bar"><b class="pywebview-drag-region">Lichess-Bot</b>
+  <button id="min" aria-label="Minimieren">–</button><button id="close" aria-label="Schließen">✕</button></header>
+<main>
+  <section class="glass table"><div id="board" role="img" aria-label="Schachbrett"></div></section>
+  <section class="glass side" id="login" hidden>
+    <h1>Bot-Konto verbinden</h1>
+    <p>Du brauchst ein neues Lichess-Konto, mit dem noch nie gespielt wurde. Erstelle damit einen Token und füge ihn hier ein.</p>
+    <button class="link" id="tokenpage">Token auf Lichess erstellen</button>
+    <input type="password" id="token" aria-label="Lichess-Token" placeholder="lip_…" autocomplete="off">
+    <p class="error" role="alert"></p>
+    <button class="main push" id="connect">Verbinden</button>
+  </section>
+  <section class="glass side" id="upgrade" hidden>
+    <h1>Zum Bot-Konto machen</h1>
+    <p><span id="upname"></span> ist noch ein normales Konto. Als Bot-Konto spielt es nur noch über dieses Programm, und alle Gegner sehen das Bot-Zeichen.</p>
+    <p>Das lässt sich nicht rückgängig machen.</p>
+    <p class="error" role="alert"></p>
+    <button class="main push" id="doupgrade">Endgültig umwandeln</button>
+    <button class="link other">Anderes Konto verwenden</button>
+  </section>
+  <section class="glass side" id="play" hidden>
+    <div><h1 id="title"></h1><p id="message" role="status"></p></div>
+    <p id="eval"></p>
+    <div class="score"><div><strong id="win">0</strong>gewonnen</div><div><strong id="draw">0</strong>remis</div><div><strong id="loss">0</strong>verloren</div></div>
+    <label><input type="checkbox" id="seek" checked>Nach jeder Partie den nächsten Bot herausfordern</label>
+    <button class="main push" id="toggle">Start</button>
+    <button class="link other" id="switch">Anderes Konto verwenden</button>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id), api = () => window.pywebview.api
+let name = '', running = false, drawn = ''
+function show(view, error = '') {
+  for (const id of ['login', 'upgrade', 'play']) $(id).hidden = id !== view
+  for (const e of document.querySelectorAll('.error')) e.textContent = error
+}
+function account(r) {
+  name = r.name || name
+  $('upname').textContent = name
+  if (r.status === 'ready') show('play')
+  else if (r.status === 'upgrade') show('upgrade')
+  else show($('upgrade').hidden ? 'login' : 'upgrade', r.message)
+}
+async function busy(button, work) { button.disabled = true; try { await work() } finally { button.disabled = false } }
+function evaluation(s) {
+  if (!s) return ''
+  if (s.mate !== null) return s.mate > 0 ? `Matt in ${s.mate}` : `Wird matt in ${-s.mate}`
+  return `Bewertung ${s.cp > 0 ? '+' : ''}${(s.cp / 100).toFixed(1).replace('.', ',')}`
+}
+async function refresh() {
+  const s = await api().state()
+  running = s.running
+  if (s.board !== drawn) $('board').innerHTML = drawn = s.board
+  $('title').textContent = s.playing && s.opponent ? `Gegen ${s.opponent}` : name
+  $('message').textContent = s.playing && s.running ? `${s.message}, der Bot hat ${s.color}` : s.message || 'Bereit'
+  $('eval').textContent = s.playing ? evaluation(s.score) : ''
+  for (const k of ['win', 'draw', 'loss']) $(k).textContent = s.results[k]
+  $('toggle').textContent = running ? (s.playing ? 'Nach dieser Partie stoppen' : 'Stopp') : 'Start'
+  $('switch').hidden = running || s.playing
+}
+$('min').onclick = () => api().minimize()
+$('close').onclick = async () => {
+  if (!(await api().state()).playing || confirm('Die laufende Partie geht dann auf Zeit verloren. Trotzdem schließen?')) api().close()
+}
+$('tokenpage').onclick = () => api().open_token_page()
+$('connect').onclick = e => busy(e.target, async () => { account(await api().login($('token').value)); $('token').value = '' })
+$('token').onkeydown = e => { if (e.key === 'Enter') $('connect').click() }
+$('doupgrade').onclick = e => busy(e.target, async () => account(await api().upgrade()))
+$('seek').onchange = e => api().set_seek(e.target.checked)
+$('toggle').onclick = e => busy(e.target, async () => { await (running ? api().stop() : api().start()); await refresh() })
+for (const b of document.querySelectorAll('.other')) b.onclick = async () => { await api().logout(); show('login') }
+window.addEventListener('pywebviewready', async () => {
+  await refresh()
+  account(await api().saved_login())
+  setInterval(refresh, 400)
+})
+</script>
+</html>
