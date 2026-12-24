@@ -1,6 +1,6 @@
 # RoChess-Bot
 
-Spielt in RoChess (Roblox) eine Partie **gegen Bots** für dich. Er misst das Brett auf dem Hauptbildschirm aus, erkennt deine Farbe und zieht mit der Maus, was Stockfish vorschlägt.
+Spielt in RoChess (Roblox) eine Partie **gegen Bots** für dich. Er sucht das Brett auf dem Bildschirm (zuerst auf dem Hauptbildschirm), misst es aus, erkennt deine Farbe und zieht mit der Maus, was Stockfish vorschlägt.
 
 Nicht gegen Menschen benutzen: Das ist Betrug am Gegner. Ob Roblox oder RoChess Mausautomatisierung gegen Bots erlauben, ist nicht geklärt; Benutzung auf eigenes Risiko.
 

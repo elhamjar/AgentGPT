@@ -103,19 +103,21 @@ def detect_start(seen):
 class Screen:
     def __init__(self):
         self.capture = mss.MSS()
-        self.monitor = self.capture.monitors[1]
-        self.geometry = None
 
     def grab(self):
         pyautogui.failSafeCheck()
         return np.asarray(self.capture.grab(self.monitor))[:, :, 2::-1]
 
     def measure(self):
-        img = self.grab()
-        self.geometry = find_board(img)
-        # Auf Retina-Displays hat das Bild mehr Pixel als das Koordinatensystem der Maus.
-        self.scale = self.monitor["width"] / img.shape[1]
-        return self.geometry
+        """Sucht das Brett, zuerst auf dem Hauptbildschirm, dann auf den anderen."""
+        for self.monitor in sorted(self.capture.monitors[1:], key=lambda m: not m.get("is_primary")):
+            img = self.grab()
+            self.geometry = find_board(img)
+            # Auf Retina-Displays hat das Bild mehr Pixel als das Koordinatensystem der Maus.
+            self.scale = self.monitor["width"] / img.shape[1]
+            if self.geometry:
+                return True
+        return False
 
     def read(self):
         """Belegung, sobald zwei Aufnahmen übereinstimmen (keine Animation mehr läuft)."""
@@ -214,7 +216,7 @@ def main():
 
     screen = Screen()
     if not screen.measure():
-        sys.exit("Kein Schachbrett auf dem Hauptbildschirm gefunden.")
+        sys.exit("Kein Schachbrett auf dem Bildschirm gefunden.")
     start = detect_start(screen.read())
     if not start:
         sys.exit("Das ist keine Grundstellung. Bitte den Bot gleich zu Beginn der Partie starten.")
